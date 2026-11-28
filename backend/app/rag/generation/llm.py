@@ -10,7 +10,7 @@ from app.core.config import Settings
 class LLM(Protocol):
     "llm service interface. The pipline calls generate() only."
 
-    async def genereate(self,prompt:str,settings:Settings)->str:
+    async def generate(self,prompt:str,settings:Settings)->str:
         "Generate a completion for the given prompt."
         ...
 

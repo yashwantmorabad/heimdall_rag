@@ -9,9 +9,8 @@ from uuid import UUID
 import typer
 
 from app.rag.ingestion.pipeline import ingest_file
-from app.rag.retrieval.vector_search import search_chunks
+from app.rag.pipeline import answer_question
 from app.rag.generation.llm import OllamaLLM
-from app.rag.generation.prompt import generate_answer
 from app.core.config import get_settings
 
 #default dev tenant
@@ -20,67 +19,42 @@ app=typer.Typer(help="Heimdall RAG CLI: ingest documents, ask questions.")
 
 @app.command()
 def ask(
-    question:str=typer.Argument(...,help="Question to ask"),
-    tenant_id:UUID=typer.Option(DEFAULT_TENANT_ID,"--tenant-id",help="Tenant UUID"),
-    top_k:int=typer.Option(20,"--top-k",help="Number of chunks to retrieve"),
-    ):
+    question: str = typer.Argument(..., help="Question to ask"),
+    tenant_id: UUID = typer.Option(DEFAULT_TENANT_ID, "--tenant-id", help="Tenant UUID"),
+    top_k: int = typer.Option(20, "--top-k", help="Number of chunks to retrieve"),
+):
     """
     Ask a question and get an answer with sources and per-step timings.
 
     Example:
         python -m app.cli ask "What is the library late fee?"
     """
-    typer.echo(f"Question:{question}")
-    typer.echo(f"Tenant:{tenant_id}")
-
-    llm=OllamaLLM()
-    timings={}
+    typer.echo(f"Question: {question}")
+    typer.echo(f"Tenant: {tenant_id}")
 
     try:
-        #step 1: Embed+vector search
-        t0=time.perf_counter()
-        chunks=asyncio.run(search_chunks(tenant_id,question,top_k))
-        timings["search_ms"]=int((time.perf_counter()-t0)*1000)
-        typer.echo(f"Retrieved {len(chunks)} chunks in {timings['search_ms']}ms")
+        result = asyncio.run(answer_question(tenant_id, question, top_k))
 
-        if not chunks:
-            typer.echo("No relevant chunks found for the question.")
-            return
-
-        #step 1.5 Guardrail: check top-1 distance against threshold
-        settings=get_settings()
-        top1_distance = chunks[0].distance
-        if top1_distance > settings.evidence_threshold:
-            # Refusal: normal successful response, clearly marked
-            refusal_answer = "I couldn't find enough information."
-            typer.echo(f"Answer:\n{refusal_answer}")
-            typer.echo(f"\n--- Guardrail Refusal ---")
-            typer.echo(f"Top-1 distance: {top1_distance:.4f} > threshold: {settings.evidence_threshold}")
-            typer.echo(f"Closest source: {chunks[0].filename} (page {chunks[0].page or 'N/A'}) — distance: {top1_distance:.4f}")
-            typer.echo(f"\nTimings (ms): {timings}")
-            typer.echo(f"Search: {timings['search_ms']}ms")
-            typer.echo(f"LLM: 0ms (skipped)")
-            typer.echo(f"Total: {timings['search_ms']}ms")
-            return
-
-        #step 2: Build prompt+call llm
-        t1=time.perf_counter()
-        result=asyncio.run(generate_answer(question,chunks,llm))
-        timings["llm_ms"]=int((time.perf_counter()-t1)*1000)
-
-        #output
         typer.echo(f"Answer:\n{result.answer}")
 
-        if result.sources:
+        if result.refused:
+            typer.echo(f"\n--- Guardrail Refusal ---")
+            typer.echo(f"Top-1 distance: {result.top_distance:.4f} > threshold: {get_settings().evidence_threshold}")
+            if result.sources:
+                src = result.sources[0]
+                page = src.page if src.page else "N/A"
+                typer.echo(f"Closest source: {src.filename} (page {page}) — distance: {result.top_distance:.4f}")
+
+        elif result.sources:
             typer.echo("\n--- Sources ---")
             for i, src in enumerate(result.sources, 1):
                 page = src.page if src.page else "N/A"
                 typer.echo(f"  [{i}] {src.filename} (page {page}) — distance: {src.distance:.4f}")
 
-        typer.echo(f"\nTimings (ms): {timings}")
-        typer.echo(f"Search: {timings['search_ms']}ms,") 
-        typer.echo(f"LLM: {timings['llm_ms']}ms")
-        typer.echo(f"Total: {timings['search_ms']+timings['llm_ms']}ms")
+        typer.echo(f"\nTimings (ms): {result.timings}")
+        typer.echo(f"Search: {result.timings['search_ms']}ms")
+        typer.echo(f"LLM: {result.timings['llm_ms']}ms")
+        typer.echo(f"Total: {result.timings['total_ms']}ms")
 
     except RuntimeError as e:
         if "Cannot reach Ollama" in str(e):

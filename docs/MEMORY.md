@@ -45,7 +45,7 @@ Metrics: Recall@K (K=1,3,5), Strict Recall@K, Doc/Page Recall@K, distance stats 
 
 Reports saved to `evals/reports/eval_YYYYMMDD_HHMMSS.json`.
 
-Tests: 50 unit tests and 7 integration tests passing (re-run `python -m pytest -q` from `backend` to confirm). Eval unit tests: 7 passing.
+Tests: 144 tests pass in about 12 minutes (re-run `python -m pytest -q` from `backend` to confirm). SQLAlchemy pinned to 2.0.55 (Windows Application Control blocks `_cache_key_cy.pyd`).
 
 Environment is set up: Docker (PostgreSQL + pgvector, Redis, ports bound to localhost only), Alembic migrations 0001 to 1c7b70d692aa applied (unique constraint on documents.tenant_id + filename), Ollama running `qwen3:4b` (about 3.2 GB, 100% GPU, thinking off, context 4096), embedding and reranker models cached on `E:\ai\hf-cache`. Sample documents are in `samples/` and 30 sample questions (21 answerable, 9 not) are in `evals/datasets/sample_questions.jsonl`.
 
@@ -113,4 +113,4 @@ Remove each item from this section once it has been recorded and checked.
 - Check architecture-related statements against `ARCHITECTURE.md` and permanent decisions against `DECISIONS.md`.
 - Do not duplicate the full task list or permanent architecture decisions here.
 - Update the last-updated date whenever this file changes.
-**Last updated:** 2026-11-14
+**Last updated:** 2026-11-28
