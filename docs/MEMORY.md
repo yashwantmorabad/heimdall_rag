@@ -68,10 +68,11 @@ Working mode: opencode is used as a read-only tutor. It shows code in the chat a
 - POST /v1/documents (TASK-023): file validation (type by content+ext, size, safe names), storage at STORAGE_PATH/<tenant_id>/<document_id>.<ext>, document row status=queued, arq job enqueued, 202 response, cleanup on error, 409 duplicate, 503 Redis down
 - arq worker (TASK-024): `app/workers/ingestion.py` job `ingest_document`, `app/workers/settings.py` WorkerSettings, reuses existing `ingest_file` with `document_id` + `original_filename`, status transitions queued→processing→ready/failed, idempotent retries via unique constraint, safe error messages, no auto-reload
 - Document CRUD (TASK-025): GET /v1/documents (paginated), GET /v1/documents/{id}, DELETE /v1/documents/{id} (cascades chunks + file), all tenant-scoped, 404 for foreign tenants
+- POST /v1/query (TASK-026): shared pipeline in `app/rag/pipeline.py`, schemas in `app/schemas/query.py`, endpoint in `app/api/v1/query.py` with 401/403/422/503, guardrail at distance > 0.42, async via `asyncio.to_thread` (embedder) and `httpx.AsyncClient` (LLM), tests in `tests/unit/api/test_query.py` and `tests/isolation/test_query_isolation.py`, manual verified: 9:30 PM answer with source, unanswerable returns abstention, 401 without key
 
 ## Current Task
 
-Stage 3 COMPLETE. Next: Stage 4 (not-found guardrail, TASK-027) — evidence threshold calibrated from eval results.
+TASK-026 COMPLETE (POST /v1/query). Next: Stage 4 (not-found guardrail, TASK-027) — evidence threshold calibrated from eval results.
 
 The API upload flow (TASKS 020, 021, 023, 024, 025) is deliberately postponed and will start in a fresh session after the terminal RAG stages.
  
@@ -113,4 +114,4 @@ Remove each item from this section once it has been recorded and checked.
 - Check architecture-related statements against `ARCHITECTURE.md` and permanent decisions against `DECISIONS.md`.
 - Do not duplicate the full task list or permanent architecture decisions here.
 - Update the last-updated date whenever this file changes.
-**Last updated:** 2026-11-28
+**Last updated:** 2026-11-29
