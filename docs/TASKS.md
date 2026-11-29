@@ -46,11 +46,9 @@ Last updated: 2026-11-05
 - [x] **TASK-037** Pipeline and CLI: init-dev and ingest. Done when ingest samples/hostel_rules.pdf (and the other two) works, and the dev tenant is refused outside ENVIRONMENT=development.
 - [x] **TASK-038** CLI ask. Done when a question gets a cited answer from qwen3:4b with per-step timings (depends on TASK-031).  
 ## Phase 1: Core RAG API (weeks 1 to 3)
- 
-Recommended order: 020, 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
- 
-- [ ] **TASK-020** Implement signup and login endpoints with password hashing (argon2id) and secure session cookies (HTTP-only, Secure, SameSite).
-  - Done when: valid credentials work, invalid credentials are rejected, and passwords are never stored in plaintext.
+
+Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
+
 - [x] **TASK-021** Implement API-key creation and authentication using the `X-API-Key` header.
   - Done when: keys come from a secure random source, are stored as SHA-256 hashes with a prefix, are shown only once, are compared in constant time, are never logged, and authentication resolves the tenant from the key rather than from caller-supplied tenant IDs.
 - [x] **TASK-022** Create migrations for `documents` and `chunks`.
@@ -71,10 +69,12 @@ Recommended order: 020, 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Done when: `make eval` runs the dataset against the current configuration and saves a report in `evals/reports/` with at least Recall@K and abstention accuracy, plus the configuration used.
 - [ ] **TASK-027** Implement the evidence threshold and "not found in your documents" guardrail.
   - Done when: weak evidence causes abstention without calling the LLM, the abstention is a normal successful response clearly marked as not found, and the threshold is chosen using `make eval` results rather than arbitrarily. The threshold must be recalibrated when the reranker is added in TASK-066.
-- [ ] **TASK-028** Complete isolation tests for documents, chunks, and queries.
+- [x] **TASK-028** Complete isolation tests for documents, chunks, and queries.
   - Done when: cross-tenant access is denied without revealing another tenant's resource, and foreign-tenant resources return 404.
 ## Phase 2: Tenancy, keys, and limits (weeks 4 to 5)
- 
+
+- [ ] **TASK-020** Implement signup and login endpoints with password hashing (argon2id) and secure session cookies (HTTP-only, Secure, SameSite).
+  - Done when: valid credentials work, invalid credentials are rejected, and passwords are never stored in plaintext.
 - [ ] **TASK-040** Add API-key scopes (`query`, `documents`, `admin`), expiry, revoke, rotate, last-used tracking, and `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}`.
   - Done when: revoked and expired keys stop working, scopes are enforced, keys can be listed without exposing secrets, and plaintext keys are never logged or stored.
 - [ ] **TASK-041** Enforce the configured maximum number of active keys per tenant (default 5).
