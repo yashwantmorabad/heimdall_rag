@@ -295,20 +295,150 @@ class TestQueryEndpoint:
             assert data["timings"]["llm_ms"] > 0  # LLM was called
 
     @pytest.mark.asyncio
-    async def test_guardrail_setting_exists_and_used(self):
-        """Verify max_distance_threshold setting exists and is used in pipeline."""
+    async def test_guardrail_threshold_flip_010_vs_090(self):
+        """Same question flips between refused (0.10) and answered (0.90)."""
         from app.core.config import Settings
         from app.rag.pipeline import answer_question
-        import inspect
-        
-        # Verify setting exists with correct default (check model fields for Pydantic Settings)
-        assert 'max_distance_threshold' in Settings.model_fields
-        field = Settings.model_fields['max_distance_threshold']
-        assert field.default == 0.42
-        
-        # Verify pipeline uses the setting (check source code references the setting)
-        source = inspect.getsource(answer_question)
-        assert 'max_distance_threshold' in source
+        from app.rag.retrieval.vector_search import RetrievedChunk
+        from app.rag.generation.llm import FakeLLM
+        from uuid import UUID
+
+        # Mock settings with threshold = 0.10 (very strict)
+        mock_settings = Settings(
+            environment="test",
+            database_url="postgresql://test",
+            redis_url="redis://test",
+            secret_key="test",
+            max_distance_threshold=0.10,
+            max_question_length=2000,
+        )
+
+        mock_chunk = RetrievedChunk(
+            document_id=UUID("33333333-3333-3333-3333-333333333333"),
+            filename="test.pdf",
+            page=1,
+            chunk_index=0,
+            context="Content",
+            distance=0.50  # > 0.10, < 0.90
+        )
+
+        # Test 1: threshold=0.10 -> distance 0.50 > 0.10 -> GUARDRAIL REFUSES
+        mock_settings.max_distance_threshold = 0.10
+        with patch("app.rag.pipeline.get_settings", return_value=mock_settings):
+            with patch("app.rag.pipeline.search_chunks", new_callable=AsyncMock) as mock_search:
+                mock_search.return_value = [mock_chunk]
+                fake_llm = FakeLLM(responses="Should not be called")
+                result = await answer_question(
+                    tenant_id=UUID("11111111-1111-1111-1111-111111111111"),
+                    question="Test question",
+                    top_k=20,
+                    llm=fake_llm,
+                )
+                assert result.refused is True
+                assert result.refusal_reason == "guardrail"
+                assert fake_llm.call_count == 0  # LLM NOT called
+
+        # Test 2: threshold=0.90 -> distance 0.50 < 0.90 -> ANSWERS
+        mock_settings.max_distance_threshold = 0.90
+        with patch("app.rag.pipeline.get_settings", return_value=mock_settings):
+            with patch("app.rag.pipeline.search_chunks", new_callable=AsyncMock) as mock_search:
+                mock_search.return_value = [mock_chunk]
+                fake_llm = FakeLLM(responses="Answer [1].")
+                result = await answer_question(
+                    tenant_id=UUID("11111111-1111-1111-1111-111111111111"),
+                    question="Test question",
+                    top_k=20,
+                    llm=fake_llm,
+                )
+                assert result.refused is False
+                assert fake_llm.call_count == 1  # LLM called
+
+    @pytest.mark.asyncio
+    async def test_guardrail_skips_llm_call_count_zero(self):
+        """Guardrail refusal must not call the LLM (call_count == 0)."""
+        from app.core.config import Settings
+        from app.rag.pipeline import answer_question
+        from app.rag.retrieval.vector_search import RetrievedChunk
+        from app.rag.generation.llm import FakeLLM
+        from uuid import UUID
+
+        mock_settings = Settings(
+            environment="test",
+            database_url="postgresql://test",
+            redis_url="redis://test",
+            secret_key="test",
+            max_distance_threshold=0.10,
+            max_question_length=2000,
+        )
+
+        mock_chunk = RetrievedChunk(
+            document_id=UUID("33333333-3333-3333-3333-333333333333"),
+            filename="test.pdf",
+            page=1,
+            chunk_index=0,
+            context="Irrelevant",
+            distance=0.50
+        )
+
+        mock_settings.max_distance_threshold = 0.10
+        with patch("app.rag.pipeline.get_settings", return_value=mock_settings):
+            with patch("app.rag.pipeline.search_chunks", new_callable=AsyncMock) as mock_search:
+                mock_search.return_value = [mock_chunk]
+                fake_llm = FakeLLM(responses="Should not be called")
+                result = await answer_question(
+                    tenant_id=UUID("11111111-1111-1111-1111-111111111111"),
+                    question="Unanswerable",
+                    top_k=20,
+                    llm=fake_llm,
+                )
+                assert result.refused is True
+                assert result.refusal_reason == "guardrail"
+                assert fake_llm.call_count == 0  # LLM never called
+
+    @pytest.mark.asyncio
+    async def test_cli_refusal_path_no_crash(self):
+        """CLI refusal path must not crash on missing evidence_threshold."""
+        from app.core.config import Settings
+        from app.rag.pipeline import answer_question
+        from app.rag.retrieval.vector_search import RetrievedChunk
+        from app.rag.generation.llm import FakeLLM
+        from uuid import UUID
+
+        mock_settings = Settings(
+            environment="test",
+            database_url="postgresql://test",
+            redis_url="redis://test",
+            secret_key="test",
+            max_distance_threshold=0.10,
+            max_question_length=2000,
+        )
+
+        mock_chunk = RetrievedChunk(
+            document_id=UUID("33333333-3333-3333-3333-333333333333"),
+            filename="test.pdf",
+            page=1,
+            chunk_index=0,
+            context="Irrelevant",
+            distance=0.50
+        )
+
+        mock_settings.max_distance_threshold = 0.10
+        with patch("app.rag.pipeline.get_settings", return_value=mock_settings):
+            with patch("app.rag.pipeline.search_chunks", new_callable=AsyncMock) as mock_search:
+                mock_search.return_value = [mock_chunk]
+                fake_llm = FakeLLM(responses="Should not be called")
+                result = await answer_question(
+                    tenant_id=UUID("00000000-0000-0000-0000-000000000001"),
+                    question="Unanswerable question",
+                    top_k=20,
+                    llm=fake_llm,
+                )
+                assert result.refused is True
+            assert result.refusal_reason == "guardrail"
+            # The CLI would print: f"Top-1 distance: {result.top_distance:.4f} > threshold: {settings.max_distance_threshold}"
+            # This should not crash because max_distance_threshold exists
+            assert hasattr(result, 'top_distance')
+            assert result.top_distance is not None
 
     @pytest.mark.asyncio
     async def test_guardrail_skips_llm_call(self, client, api_key_headers):

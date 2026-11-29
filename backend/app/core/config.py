@@ -43,7 +43,6 @@ class Settings(BaseSettings):
     # Retrieval (starting values; tune with the evaluation set)
     retrieval_top_k: int = 20
     rerank_top_k: int = 5
-    similarity_threshold: float = 0.30
     max_distance_threshold: float = 0.42  # guardrail: refuse if top-1 distance > this (calibrated via eval)
 
     # Documents

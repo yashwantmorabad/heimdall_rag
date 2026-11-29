@@ -39,7 +39,7 @@ def ask(
 
         if result.refused:
             typer.echo(f"\n--- Guardrail Refusal ---")
-            typer.echo(f"Top-1 distance: {result.top_distance:.4f} > threshold: {get_settings().evidence_threshold}")
+            typer.echo(f"Top-1 distance: {result.top_distance:.4f} > threshold: {get_settings().max_distance_threshold}")
             if result.sources:
                 src = result.sources[0]
                 page = src.page if src.page else "N/A"
