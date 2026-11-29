@@ -66,11 +66,19 @@ AsyncTestSessionLocal = async_sessionmaker(_test_engine, expire_on_commit=False)
 # ──────────────────────────────────────────────────────────────────────────────
 @pytest_asyncio.fixture
 async def db_session() -> AsyncSession:
-    """Provide a clean test DB session. Truncates test tables after each test."""
+    """Provide a clean test DB session. Truncates test tables before each test."""
+    # Cleanup FIRST: truncate test tables in correct FK order (children first)
+    async with AsyncTestSessionLocal() as session:
+        await session.execute(delete(ChunkModel))
+        await session.execute(delete(Document))
+        await session.execute(delete(ApiKey))
+        await session.execute(delete(Tenant))
+        await session.commit()
+
     async with AsyncTestSessionLocal() as session:
         yield session
 
-    # Cleanup: truncate test tables in correct FK order (children first)
+    # Also cleanup after test for safety
     async with AsyncTestSessionLocal() as session:
         await session.execute(delete(ChunkModel))
         await session.execute(delete(Document))
