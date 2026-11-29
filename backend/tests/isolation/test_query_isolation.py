@@ -87,8 +87,9 @@ async def isolation_setup(db_session):
 
 
 @pytest.fixture
-def client():
-    return AsyncClient(app=app, base_url="http://test")
+async def client():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
 
 
 @pytest.mark.asyncio

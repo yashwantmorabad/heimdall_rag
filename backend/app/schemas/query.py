@@ -12,7 +12,7 @@ class Timings(BaseModel):
     total_ms: int
 
 class QueryRequest(BaseModel):
-    question: str = Field(..., min_length=1, description="Question to ask")
+    question: str = Field(..., description="Question to ask")
 
 class QueryResponse(BaseModel):
     """Response body for POST /v1/query."""

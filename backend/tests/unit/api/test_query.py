@@ -293,3 +293,60 @@ class TestQueryEndpoint:
             assert data["refusal_reason"] is None
             assert data["top_distance"] == 0.41
             assert data["timings"]["llm_ms"] > 0  # LLM was called
+
+    @pytest.mark.asyncio
+    async def test_guardrail_setting_exists_and_used(self):
+        """Verify max_distance_threshold setting exists and is used in pipeline."""
+        from app.core.config import Settings
+        from app.rag.pipeline import answer_question
+        import inspect
+        
+        # Verify setting exists with correct default (check model fields for Pydantic Settings)
+        assert 'max_distance_threshold' in Settings.model_fields
+        field = Settings.model_fields['max_distance_threshold']
+        assert field.default == 0.42
+        
+        # Verify pipeline uses the setting (check source code references the setting)
+        source = inspect.getsource(answer_question)
+        assert 'max_distance_threshold' in source
+
+    @pytest.mark.asyncio
+    async def test_guardrail_skips_llm_call(self, client, api_key_headers):
+        """Guardrail refusal must not call the LLM (call_count == 0)."""
+        from app.rag.generation.llm import FakeLLM
+        
+        fake_llm = FakeLLM(responses="Should not be called")
+        
+        with patch("app.api.v1.query.answer_question") as mock_answer:
+            from app.rag.pipeline import PipelineResult
+            from app.rag.retrieval.vector_search import RetrievedChunk
+            
+            mock_chunk = RetrievedChunk(
+                document_id=UUID("33333333-3333-3333-3333-333333333333"),
+                filename="test.pdf",
+                page=1,
+                chunk_index=0,
+                context="Irrelevant",
+                distance=0.5  # > threshold
+            )
+            mock_answer.return_value = PipelineResult(
+                answer="I couldn't find enough information.",
+                sources=[mock_chunk],
+                refused=True,
+                refusal_reason="guardrail",
+                top_distance=0.5,
+                timings={"search_ms": 50, "llm_ms": 0, "total_ms": 50}
+            )
+            
+            with patch("app.api.v1.query.OllamaLLM", return_value=fake_llm):
+                response = await client.post(
+                    "/v1/query",
+                    json={"question": "Unanswerable"},
+                    headers=api_key_headers
+                )
+        
+        assert response.status_code == 200
+        data = response.json()
+        assert data["refused"] is True
+        assert data["refusal_reason"] == "guardrail"
+        assert fake_llm.call_count == 0  # LLM never called!

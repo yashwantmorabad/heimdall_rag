@@ -65,7 +65,7 @@ async def answer_question(
 
     # Step 1.5: Guardrail — check top-1 distance against threshold
     top1_distance = chunks[0].distance
-    if top1_distance > settings.evidence_threshold:
+    if top1_distance > settings.max_distance_threshold:
         # Refusal: normal successful response, clearly marked
         return PipelineResult(
             answer="I couldn't find enough information.",
