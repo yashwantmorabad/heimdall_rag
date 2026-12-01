@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     # Limits and retention
     max_active_keys_per_tenant: int = 5
     rate_limit_per_minute: int = 60
+    rate_limit_per_ip_per_minute: int = 120
+    rate_limit_redis_timeout_seconds: float = 0.5
     monthly_query_quota: int = 1000
     trace_retention_days: int = 30
 
