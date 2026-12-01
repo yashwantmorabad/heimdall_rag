@@ -6,19 +6,24 @@ class TestValidateTestDatabaseUrl:
     "Tests fir validate_test_database_url()."
     def test_heimdall_rejected(self):
         "Database named 'heimdall' is rejected (does not end with '_test')."
-        with pytest.raises(RuntimeError, match="Refusing to run tests on non-test database: heimdall"):
+        with pytest.raises(RuntimeError, match="Refusing to run tests on database other than 'heimdall_test': heimdall"):
             validate_test_database_url("postgresql://user:pass@localhost:5432/heimdall")
 
     def test_heimdall_test_accepted(self):
-        "Database named 'heimdall_test' is accepted (ends with '_test')."
+        "Database named 'heimdall_test' is accepted (exact name)."
         # Should not raise an exception
         validate_test_database_url("postgresql://user:pass@localhost:5432/heimdall_test")
         #If we reach here, there is no exception.
 
     def test_heimdall_notest_rejected(self):
-        """Database named 'heimdall_notest' (does not end with _test) is rejected."""
-        with pytest.raises(RuntimeError, match="Refusing to run tests on non-test database: heimdall_notest"):
+        """Database named 'heimdall_notest' (not exactly 'heimdall_test') is rejected."""
+        with pytest.raises(RuntimeError, match="Refusing to run tests on database other than 'heimdall_test': heimdall_notest"):
             validate_test_database_url("postgresql://user:pass@localhost:5432/heimdall_notest")
+
+    def test_other_test_database_rejected(self):
+        "Database named 'my_test' is rejected even though it ends with '_test'."
+        with pytest.raises(RuntimeError, match="Refusing to run tests on database other than 'heimdall_test': my_test"):
+            validate_test_database_url("postgresql://user:pass@localhost:5432/my_test")
 
     def test_no_database_name_rejected(self):
         """URL with no database name (empty path) is rejected."""

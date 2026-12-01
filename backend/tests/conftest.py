@@ -27,7 +27,7 @@ from app.db.models.tenant import Tenant
 # ──────────────────────────────────────────────────────────────────────────────
 def validate_test_database_url(url: str|None)-> None:
     """
-    Ensure the test database URL points to a database whose name ends with '_test'.
+    Ensure the test database URL points to exactly the 'heimdall_test' database.
     Raises RuntimeError with a clear message if not.
     """
     if not url:
@@ -37,8 +37,8 @@ def validate_test_database_url(url: str|None)-> None:
     db_name = parsed.path.lstrip("/")
     if not db_name:
         raise RuntimeError("TEST_DATABASE_URL has no database name.")
-    if not db_name.endswith("_test"):
-        raise RuntimeError(f"Refusing to run tests on non-test database: {db_name}.")
+    if db_name != "heimdall_test":
+        raise RuntimeError(f"Refusing to run tests on database other than 'heimdall_test': {db_name}.")
 
 settings = get_settings()
 validate_test_database_url(settings.test_database_url)
