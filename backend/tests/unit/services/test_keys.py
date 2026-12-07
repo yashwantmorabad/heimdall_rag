@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
+import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.keys import (
@@ -13,6 +14,7 @@ from app.services.keys import (
     create_api_key,
     authenticate_api_key,
     get_api_key_by_prefix,
+    revoke_api_key,
 )
 from app.db.models.api_key import ApiKey
 @pytest.fixture
@@ -282,3 +284,118 @@ class TestKeyServiceIntegration:
             # Cleanup
             await session.execute(delete(ApiKeyModel).where(ApiKeyModel.id == api_key.id))
             await session.commit()
+
+TENANT_A = UUID("44444444-4444-4444-4444-444444444444")
+TENANT_B = UUID("55555555-5555-5555-5555-555555555555")
+
+def _limit_settings(limit: int):
+    from app.core.config import Settings
+    s = Settings(
+        environment="test",
+        database_url="postgresql://test",
+        redis_url="redis://test",
+        secret_key="test",
+    )
+    s.max_active_keys_per_tenant = limit
+    return s
+
+@pytest_asyncio.fixture
+async def two_tenants(db_session):
+    from app.db.models.tenant import Tenant
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    await db_session.execute(
+        pg_insert(Tenant).values([
+            {"id": TENANT_A, "name": "svc-tenant-a"},
+            {"id": TENANT_B, "name": "svc-tenant-b"},
+        ]).on_conflict_do_nothing(index_elements=["id"])
+    )
+    await db_session.commit()
+
+class TestKeyServiceDatabase:
+    @pytest.mark.asyncio
+    async def test_unknown_scope_rejected(self, two_tenants, db_session):
+        with pytest.raises(ValueError, match="Unknown scope"):
+            await create_api_key(db_session, TENANT_A, "bad", ["query", "superuser"])
+
+    @pytest.mark.asyncio
+    async def test_empty_scopes_rejected(self, two_tenants, db_session):
+        with pytest.raises(ValueError, match="At least one scope"):
+            await create_api_key(db_session, TENANT_A, "bad", [])
+
+    @pytest.mark.asyncio
+    async def test_limit_blocks_creation(self, two_tenants, db_session):
+        from app.services.keys import KeyLimitError
+        with patch("app.services.keys.get_settings", return_value=_limit_settings(2)):
+            await create_api_key(db_session, TENANT_A, "k1", ["query"])
+            await create_api_key(db_session, TENANT_A, "k2", ["query"])
+            with pytest.raises(KeyLimitError):
+                await create_api_key(db_session, TENANT_A, "k3", ["query"])
+
+    @pytest.mark.asyncio
+    async def test_expired_keys_do_not_count(self, two_tenants, db_session):
+        past = datetime.now(timezone.utc) - timedelta(days=1)
+        with patch("app.services.keys.get_settings", return_value=_limit_settings(1)):
+            await create_api_key(db_session, TENANT_A, "old", ["query"], expires_at=past)
+            # Limit is 1; the expired key must not consume the only slot.
+            key2, _ = await create_api_key(db_session, TENANT_A, "k2", ["query"])
+
+    @pytest.mark.asyncio
+    async def test_revoked_keys_do_not_count(self, two_tenants, db_session):
+        with patch("app.services.keys.get_settings", return_value=_limit_settings(1)):
+            key1, _ = await create_api_key(db_session, TENANT_A, "k1", ["query"])
+            await revoke_api_key(db_session, TENANT_A, key1.id)
+            # Limit is 1; the revoked key must not consume the only slot.
+            key2, _ = await create_api_key(db_session, TENANT_A, "k2", ["query"])
+
+    @pytest.mark.asyncio
+    async def test_list_is_tenant_scoped(self, two_tenants, db_session):
+        from app.services.keys import list_api_keys
+        await create_api_key(db_session, TENANT_A, "a1", ["query"])
+        await create_api_key(db_session, TENANT_B, "b1", ["query"])
+        keys = await list_api_keys(db_session, TENANT_A)
+        assert len(keys) == 1
+        assert keys[0].name == "a1"
+
+    @pytest.mark.asyncio
+    async def test_get_by_id_rejects_foreign_tenant(self, two_tenants, db_session):
+        from app.services.keys import get_api_key_by_id
+        key, _ = await create_api_key(db_session, TENANT_A, "a1", ["query"])
+        assert await get_api_key_by_id(db_session, TENANT_B, key.id) is None
+        assert await get_api_key_by_id(db_session, TENANT_A, key.id) is not None
+
+    @pytest.mark.asyncio
+    async def test_revoke_then_authenticate_fails(self, two_tenants, db_session):
+        key, full_key = await create_api_key(db_session, TENANT_A, "a1", ["query"])
+        assert await revoke_api_key(db_session, TENANT_B, key.id) is False
+        assert await revoke_api_key(db_session, TENANT_A, key.id) is True
+        assert await authenticate_api_key(db_session, full_key) is None
+
+    @pytest.mark.asyncio
+    async def test_rotate_replaces_and_old_stops_working(self, two_tenants, db_session):
+        from app.services.keys import rotate_api_key
+        old, full_old = await create_api_key(db_session, TENANT_A, "a1", ["query", "documents"])
+        new, full_new = await rotate_api_key(db_session, TENANT_A, old.id)
+        assert full_new != full_old
+        assert new.scopes == ["query", "documents"]
+        assert new.name == "a1"
+        assert new.expires_at is None
+        await db_session.refresh(old)
+        assert old.revoked_at is not None
+        assert await authenticate_api_key(db_session, full_old) is None
+        assert await authenticate_api_key(db_session, full_new) is not None
+
+    @pytest.mark.asyncio
+    async def test_rotate_works_when_tenant_at_limit(self, two_tenants, db_session):
+        from app.services.keys import rotate_api_key
+        with patch("app.services.keys.get_settings", return_value=_limit_settings(1)):
+            old, _ = await create_api_key(db_session, TENANT_A, "a1", ["query"])
+            new, _ = await rotate_api_key(db_session, TENANT_A, old.id)
+            assert new is not None
+
+    @pytest.mark.asyncio
+    async def test_rotate_revoked_key_raises(self, two_tenants, db_session):
+        from app.services.keys import rotate_api_key
+        old, _ = await create_api_key(db_session, TENANT_A, "a1", ["query"])
+        await revoke_api_key(db_session, TENANT_A, old.id)
+        with pytest.raises(ValueError, match="Cannot rotate a revoked key"):
+            await rotate_api_key(db_session, TENANT_A, old.id)
