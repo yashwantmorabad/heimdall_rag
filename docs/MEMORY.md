@@ -69,12 +69,12 @@ Working mode: opencode is used as a read-only tutor. It shows code in the chat a
 - arq worker (TASK-024): `app/workers/ingestion.py` job `ingest_document`, `app/workers/settings.py` WorkerSettings, reuses existing `ingest_file` with `document_id` + `original_filename`, status transitions queued→processing→ready/failed, idempotent retries via unique constraint, safe error messages, no auto-reload
 - Document CRUD (TASK-025): GET /v1/documents (paginated), GET /v1/documents/{id}, DELETE /v1/documents/{id} (cascades chunks + file), all tenant-scoped, 404 for foreign tenants
 - POST /v1/query (TASK-026): shared pipeline in `app/rag/pipeline.py`, schemas in `app/schemas/query.py`, endpoint in `app/api/v1/query.py` with 401/403/422/503, guardrail at distance > 0.42, async via `asyncio.to_thread` (embedder) and `httpx.AsyncClient` (LLM), tests in `tests/unit/api/test_query.py` and `tests/isolation/test_query_isolation.py`, manual verified: 9:30 PM answer with source, unanswerable returns abstention, 401 without key
+- Phase 2 Pieces 1-2 (TASK-040, TASK-041): per-IP rate-limit settings (`RATE_LIMIT_PER_IP_PER_MINUTE`, `RATE_LIMIT_REDIS_TIMEOUT_SECONDS`) in config + .env.example; admin key endpoints in `app/api/v1/keys.py` (GET/POST /v1/keys, DELETE /v1/keys/{id}, POST /v1/keys/{id}/rotate) with scope validation (query/documents/admin only, else 422), active-key limit 5 → 409 `key_limit_reached`, revoke, rotate (one transaction, same scopes/expiry, new secret shown once), expired+revoked keys share one 401 body; service functions in `app/services/keys.py` (`validate_scopes`, `KeyLimitError`, list/get/revoke/rotate; expired+revoked keys excluded from the active count); CLI `create-key` gets scope validation via the service; 11 service + 13 API tests in `tests/unit`; full suite 185 passed in 25 min.
+- Test stability fix: `backend/pytest.ini` sets `asyncio_default_fixture_loop_scope = session` and `asyncio_default_test_loop_scope = session`; one shared event loop stops cross-test "tenant not present" FK races from table-wiping cleanups.
 
 ## Current Task
 
-TASK-026 COMPLETE (POST /v1/query). Next: Stage 4 (not-found guardrail, TASK-027) — evidence threshold calibrated from eval results.
-
-The API upload flow (TASKS 020, 021, 023, 024, 025) is deliberately postponed and will start in a fresh session after the terminal RAG stages.
+Phase 2 Pieces 1-2 (TASK-040, TASK-041) COMPLETE, verified by full suite (185 passed). Next: Piece 3 — usage_events table + recording query/upload events (TASK-043).
  
 ## Known Issues and Blockers
 
@@ -114,4 +114,4 @@ Remove each item from this section once it has been recorded and checked.
 - Check architecture-related statements against `ARCHITECTURE.md` and permanent decisions against `DECISIONS.md`.
 - Do not duplicate the full task list or permanent architecture decisions here.
 - Update the last-updated date whenever this file changes.
-**Last updated:** 2026-11-29
+**Last updated:** 2026-12-07
