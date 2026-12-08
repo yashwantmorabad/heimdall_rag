@@ -21,6 +21,7 @@ from app.db.models.api_key import ApiKey
 from app.db.models.chunk import Chunk as ChunkModel
 from app.db.models.document import Document
 from app.db.models.tenant import Tenant
+from app.db.models.usage_event import UsageEvent as UsageEventModel
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Guard: validate TEST_DATABASE_URL BEFORE any engine is created
@@ -71,6 +72,7 @@ async def db_session() -> AsyncSession:
     async with AsyncTestSessionLocal() as session:
         await session.execute(delete(ChunkModel))
         await session.execute(delete(Document))
+        await session.execute(delete(UsageEventModel))
         await session.execute(delete(ApiKey))
         await session.execute(delete(Tenant))
         await session.commit()
@@ -82,6 +84,7 @@ async def db_session() -> AsyncSession:
     async with AsyncTestSessionLocal() as session:
         await session.execute(delete(ChunkModel))
         await session.execute(delete(Document))
+        await session.execute(delete(UsageEventModel))
         await session.execute(delete(ApiKey))
         await session.execute(delete(Tenant))
         await session.commit()
