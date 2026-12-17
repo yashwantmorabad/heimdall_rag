@@ -79,7 +79,7 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Done when: key creation beyond the limit is rejected safely and tests cover the limit.
 - [x] **TASK-042** Implement Redis rate limiting per API key and per IP, including login and signup.
   - Done when: excess requests return HTTP 429 with `Retry-After`; rate limiting happens before expensive RAG work; and if Redis is unavailable, query requests fail closed with HTTP 503 rather than bypassing limits.
-  - Note: the per-key and per-IP limiting is done and verified. The login and signup part moved to Phase 4 as TASK-020, because those endpoints do not exist yet.
+  - Note: the per-key and per-IP limiting is done and verified. The login and signup part moved to Phase 4 as TASK-020, because those endpoints do not exist yet. When Redis is down, query and document routes fail closed (503) while key management and usage stay reachable so a leaked key can still be revoked (ADR-013).
 - [x] **TASK-043** Record `usage_events` and enforce monthly tenant quotas.
   - Done when: usage is recorded consistently for queries and uploads, and requests over quota are rejected (429) before expensive RAG work.
 - [x] **TASK-044** Implement `GET /v1/usage`.

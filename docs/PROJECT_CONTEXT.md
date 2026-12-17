@@ -34,7 +34,7 @@ Last updated: 2026-10-09
 | Dashboard authentication | Email and password (argon2id) with an HTTP-only session cookie |
 | Tenant isolation | `tenant_id` from authenticated identity only; filter inside SQL; foreign resources return 404 |
 | Guardrail | Abstain without calling the LLM when evidence is weak; threshold calibrated with the evaluation dataset |
-| Redis outage | Fail closed: query requests return HTTP 503 |
+| Redis outage | Fail closed (503) for query and documents; key management and usage stay reachable (ADR-013) |
 | Tracing | Must never break a request; store chunk IDs and short previews; 30-day default retention |
 | Frontend | Next.js + TypeScript + Tailwind |
 | Migrations | Alembic only |
@@ -57,8 +57,8 @@ Last updated: 2026-10-09
  
 ## 5. Current status
  
-- Phase: **0, Setup and planning**
-- Implementation has not started.
+- Phase: **2, Tenancy, keys, and limits — COMPLETE**
+- Phase 3 (tracing and retrieval quality) is next. See `docs/MEMORY.md`.
 - See `docs/MEMORY.md` for the exact current task, blockers, and next step.
 ## 6. Development environment
  

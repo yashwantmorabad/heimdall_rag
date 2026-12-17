@@ -45,7 +45,7 @@ Metrics: Recall@K (K=1,3,5), Strict Recall@K, Doc/Page Recall@K, distance stats 
 
 Reports saved to `evals/reports/eval_YYYYMMDD_HHMMSS.json`.
 
-Tests: 211 tests pass in about 31 minutes on this machine (re-run `python -m pytest -q` from `backend` to confirm). SQLAlchemy pinned to 2.0.55 (Windows Application Control blocks `_cache_key_cy.pyd`).
+Tests: 213 tests pass in about 31 minutes on this machine (re-run `python -m pytest -q` from `backend` to confirm). SQLAlchemy pinned to 2.0.55 (Windows Application Control blocks `_cache_key_cy.pyd`).
 
 Environment is set up: Docker (PostgreSQL + pgvector, Redis, ports bound to localhost only), Alembic migrations 0001 to 1c7b70d692aa applied (unique constraint on documents.tenant_id + filename), Ollama running `qwen3:4b` (about 3.2 GB, 100% GPU, thinking off, context 4096), embedding and reranker models cached on `E:\ai\hf-cache`. Sample documents are in `samples/` and 30 sample questions (21 answerable, 9 not) are in `evals/datasets/sample_questions.jsonl`.
 
@@ -75,41 +75,38 @@ Working mode: opencode is used as a read-only tutor. It shows code in the chat a
 - Phase 2 Piece 4a (TASK-043 quota half): `QuotaExceededError` + `check_query_quota` in `app/services/usage.py` (counts the tenant's `query` events in the current UTC calendar month, injected clock); POST /v1/query checks the quota **before** the pipeline and returns 429 `quota_exceeded` (the pipeline never runs, and the rejected request records no usage event); quota is per tenant, `MONTHLY_QUERY_QUOTA=1000`; 3 service + 2 endpoint tests.
 - Phase 2 Piece 4b (TASK-044): `GET /v1/usage` in `app/api/v1/usage.py` (router registered in `app/main.py`) works for any valid tenant key (no extra scope) and returns the current UTC month window (`period_start`, `period_end`, `quota_resets_at`), `queries_used`, `query_quota`, `queries_remaining`, `uploads` and `bytes_uploaded`; the count reuses the tenant-scoped `get_month_usage` SQL; 3 endpoint tests including tenant-isolation and 401-without-key.
 - Phase 2 Piece 5 (TASK-042): `app/services/rate_limit.py` (fixed-window counters in Redis, the window bucket is part of the key so counters reset themselves, 0.5 s Redis timeout, fail closed); `rate_limit_ip` runs before the key is verified, `rate_limit_key` after; both wired to every `/v1` router in `app/main.py` via `include_router(dependencies=...)` (include-level dependencies run before a route's own `require_scope`); over the limit -> 429 `rate_limited` with a `Retry-After` header; Redis down or not started -> 503 `service_unavailable`; `X-Forwarded-For` is ignored (the real peer address is used); the arq pool is reused as the Redis client (`app.state.redis`); tests use a `FakeRedis` in `conftest.py`; 6 limiter tests. The login/signup part of TASK-042 moved to Phase 4 as TASK-020 (those endpoints do not exist yet).
-- Test suite: 211 passed in 31 min (6 rate-limit + 5 quota + 3 usage-endpoint tests added in Pieces 4-5).
+- Phase 2 close-out fix — Redis outage policy (ADR-013): the blanket "fail closed" wiring wrongly took `/v1/keys` and `/v1/usage` down with Redis, which left no way to revoke a leaked key during an outage. `app/api/deps.py` now has `rate_limit_ip_best_effort` / `rate_limit_key_best_effort` (same checks, `fail_closed=False`) and `app/main.py` registers `RATE_LIMIT_DEPS_BEST_EFFORT` for the keys and usage routers; query and documents keep the strict 503. Both modes still return 429 with `Retry-After` when Redis is reachable. The flag lives on the private helper `_enforce_rate_limit`, never on a dependency, because FastAPI would otherwise expose it as a query parameter. ADR-013, `SECURITY.md`, `PROJECT_CONTEXT.md` and the TASK-042 note were updated to match.
+- Flaky-test fix: the limiter buckets counters by the current minute, so a test making two requests could straddle a minute boundary and get a fresh counter (no 429). The rate-limit tests now freeze the limiter's clock (`patch("app.services.rate_limit.time")`), following the injected-clock rule.
+- `AGENTS.md` created at the repo root (instructions for AI coding agents: fixed decisions, non-negotiables, Windows commands, the testing rules, the work loop).
+- `.env.example` was missing `TEST_DATABASE_URL`; added, because the suite refuses to start without it. `.env` itself is git-ignored and was not committed.
+- The dev database had 5 unrevoked leftover test keys from manual try-outs; all revoked (0 active keys remain).
+- Test suite: 213 passed in 31 min (6 rate-limit + 5 quota + 3 usage-endpoint tests added in Pieces 4-5; 2 more added with the ADR-013 outage-policy fix). Slowest 10 tests: 21.1 s `test_ingest_replaces_chunks_on_reingest`, 18.7 s `test_delete_cross_tenant_isolation`, 16.6 s `test_delete_document_cascades_chunks`, 13.1 s `test_ask_flow_multiple_questions`, 12.9 s `test_ingest_txt_file`, 12.7 s `test_ingest_without_precreating_document`, 12.4 s `test_tenant_b_query_never_returns_tenant_a_chunks` (setup), 12.4 s `test_tenant_b_cannot_get_tenant_a_document` (setup), 12.4 s `test_create_authenticate_revoke_cycle`, 12.4 s `test_wrong_scope_fails` (setup). The DB is the bottleneck (~2 s per statement), not the code.
 
 ## Current Task
 
-Phase 2 COMPLETE (TASK-040, 041, 042, 043, 044, 045 all ticked; full suite 211 passed). The login/signup endpoints and their rate limiting moved to Phase 4 as TASK-020. Next: Piece 6 - final sweep, `/docs` try-out with a real admin key, `AGENTS.md`, final docs.
- 
+Phase 2 code is COMPLETE and the full suite is green (`213 passed, 14 warnings in 1855.96s (0:30:55)`). TASK-040, 041, 042, 043, 044, 045 are all ticked; the login/signup endpoints and their rate limiting moved to Phase 4 as TASK-020.
+
+**Remaining for Phase 2:** the manual A-F verification against a real Redis (per-key limit, counter TTL, quota, Redis-down behaviour, revoke, upload). The user runs these by hand. After they pass, Phase 2 is closed and Phase 3 (TASK-060 to 069: tracing and hybrid retrieval) starts.
+
 ## Known Issues and Blockers
 
 - Structured logging (part of TASK-007) is not implemented yet.
-- CI (TASK-011) is not confirmed: check that `.github/workflows` exists and has run on GitHub.
+- CI (TASK-011) runs only `tests/unit`; the `tests/integration` and `tests/isolation` suites are not in CI yet, even though `SECURITY.md` requires isolation tests in CI.
 - Node.js is not installed or checked (needed in Phase 4).
 - Windows Application Control blocks `.exe` launchers: always use `python -m ...` (pip, pytest, uvicorn, alembic, arq).
 - `make` is not available on Windows; run the commands directly.
 - Harmless: httpx deprecation warning in tests, Hugging Face symlink warning, LF/CRLF Git warnings.
 - First Ollama response takes 25 to 35 seconds while the model loads.
 - Only one pytest session may use `heimdall_test` at a time; a second one exits immediately with "Another pytest session is already using heimdall_test".
-## Pending Documentation Updates
- 
-The following finalized architecture decisions must be confirmed in `DECISIONS.md`:
- 
-- Background jobs use **arq with Redis**, not Celery or RQ.
-- Programmatic API authentication uses the **`X-API-Key`** header.
-- If Redis is unavailable, query requests fail closed with **HTTP 503** rather than bypassing rate limits.
-Also update `TASKS.md`: tick TASK-022 and the Stage 1 tasks, and keep TASK-010 and TASK-011 unticked until their real work is done.
- 
-Remove each item from this section once it has been recorded and checked.
- 
+- The rate limiter's Redis path has only been exercised against `FakeRedis` in tests and by manual try-out; it has never been tested against a real Redis restart inside a running API.
 ## Open Questions
  
 - Which free hosting option, if any, will be used for the public demo? Verify its current free-tier limits before choosing.
 ## Next Step
 
-1. Stage 4: "not found" guardrail (TASK-027) — evidence threshold calibrated from eval results.
-2. Stage 5: hybrid retrieval (keyword search + vector search + RRF + reranker) (TASK-066).
-3. Later, in a fresh session: API keys (TASKS 020, 021), upload endpoint and arq worker (TASKS 023, 024), document endpoints (TASK-025).
+1. Finish Phase 2: run the manual A-F verification against a real Redis (per-key limit, counter TTL, quota, Redis-down 503 + key management 200, revoke, upload).
+2. Phase 3: tracing (TASK-060 to 065, 067, 068) and hybrid retrieval with RRF + reranker (TASK-066, 069). Every retrieval change needs `make eval` before and after.
+3. Phase 4: the dashboard (TASK-080 to 089), including the signup/login endpoints and session cookies that moved here as TASK-020.
 ## Memory Update Rules
  
 - Update the current status, current task, completed work, known issues, and next step after every task.

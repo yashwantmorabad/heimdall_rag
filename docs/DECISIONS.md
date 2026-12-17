@@ -149,6 +149,7 @@ This document records permanent architecture and technology decisions for Heimda
 **Consequences:**
 - All rate limit and quota checks must be enforced before expensive RAG work.
 - If Redis is down, the query endpoint returns 503 with a clear error.
+- See ADR-013 for the policy on the other endpoint classes (key management and usage stay reachable).
 - This behavior must be tested explicitly (see TASK-042, TASK-045).
 - The choice can be revisited in a future ADR if operational experience shows it is too strict.
 
@@ -166,6 +167,26 @@ This document records permanent architecture and technology decisions for Heimda
 - ADR-009 still applies: embedding model name stored with each chunk.
 - First request has higher latency (model loads into memory); timeout set to 120s.
 - ollama must be running (`ollama serve`) and model pulled (`ollama pull nomic-embed-text`).
+
+## ADR-013: Redis Failure Policy by Endpoint Class
+
+**Status:** Accepted
+
+**Decision:** When Redis is unavailable, the rate limiter fails **closed** (HTTP 503) only for the endpoints that consume expensive resources, and fails **best effort** (the request proceeds) for the endpoints an operator needs during an incident.
+
+| Policy | Endpoints | When Redis is down |
+|---|---|---|
+| Fail closed | `POST /v1/query`, all `/v1/documents` routes | 503 `service_unavailable` |
+| Best effort | all `/v1/keys` routes, `GET /v1/usage` | request proceeds |
+
+**Reason:** ADR-011 protects the local LLM from overload, which is why query and document processing fail closed. Key management is the emergency path for a leaked credential: if Redis is down, an operator must still be able to revoke a key, otherwise the same outage that broke Redis also leaves the tenant unable to contain an incident. Usage reporting is a read-only tenant summary and costs nothing to serve.
+
+**Consequences:**
+- The limiter has two modes. The mode is chosen once per router in `app/main.py`, not per request.
+- Best-effort endpoints can exceed their limit while Redis is down; the overrun is bounded by the length of the outage.
+- Both modes still return 429 with `Retry-After` when Redis is reachable and the limit is exceeded.
+- `GET /v1/documents` and `DELETE /v1/documents/{id}` are strict only because the policy is set per router. If a document read must survive a Redis outage, the policy needs per-route dependencies instead.
+- Both modes are covered by tests in `backend/tests/unit/api/test_rate_limit.py`.
 
 ## Changing an Accepted Decision
 

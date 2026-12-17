@@ -55,10 +55,16 @@ These requirements apply throughout development, testing, and deployment.
   input limits.
 - Reject malformed input with structured error responses.
 - Apply rate limits and monthly quotas before expensive RAG work.
-- If Redis is unavailable for protected query requests, fail closed
-  with HTTP 503 rather than bypassing rate limits.
+- If Redis is unavailable for protected query requests (query and document
+  processing), fail closed with HTTP 503 rather than bypassing rate limits.
+- Key management (`/v1/keys`) and usage reporting (`GET /v1/usage`) stay
+  reachable during a Redis outage (ADR-013) so that a leaked key can still be
+  revoked. This is a deliberate, documented exception: authentication, scopes,
+  and tenant isolation are still enforced, and the un-counted window is
+  bounded by the length of the outage.
 - Never allow an unavailable rate-limiting service to silently
-  disable security controls.
+  disable security controls. Any exception must be recorded in
+  `DECISIONS.md`.
 
 ## File Upload Security
 
