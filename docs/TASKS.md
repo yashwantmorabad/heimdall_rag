@@ -83,9 +83,9 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Done when: excess requests return HTTP 429 with `Retry-After`; rate limiting happens before expensive RAG work; and if Redis is unavailable, query requests fail closed with HTTP 503 rather than bypassing limits.
 - [x] **TASK-043** Record `usage_events` and enforce monthly tenant quotas.
   - Done when: usage is recorded consistently for queries and uploads, and requests over quota are rejected (429) before expensive RAG work.
-- [ ] **TASK-044** Implement `GET /v1/usage`.
+- [x] **TASK-044** Implement `GET /v1/usage`.
   - Done when: authenticated tenants can view only their own usage and quota information.
-- [ ] **TASK-045** Test limits, quotas, and revoked or expired keys.
+- [x] **TASK-045** Test limits, quotas, and revoked or expired keys.
   - Done when: success and rejection cases are automated, including the Redis-unavailable 503 behavior and tenant isolation where applicable.
 ## Phase 3: Tracing and retrieval quality (weeks 6 to 8)
  
