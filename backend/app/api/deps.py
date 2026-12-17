@@ -71,6 +71,19 @@ async def rate_limit_ip(request: Request, redis=Depends(get_redis_pool)) -> None
     await _enforce_rate_limit(redis, f"ip:{ip}", settings.rate_limit_per_ip_per_minute)
 
 
+async def rate_limit_ip_best_effort(request: Request, redis=Depends(get_redis_pool)) -> None:
+    """Per-IP limit that lets the request through when Redis is down.
+
+    Used by key management and usage, which must stay reachable during a
+    Redis outage so a leaked key can still be revoked.
+    """
+    settings = get_settings()
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(
+        redis, f"ip:{ip}", settings.rate_limit_per_ip_per_minute, fail_closed=False
+    )
+
+
 async def rate_limit_key(
     api_key: ApiKey = Depends(get_api_key),
     redis=Depends(get_redis_pool),
@@ -80,8 +93,23 @@ async def rate_limit_key(
     await _enforce_rate_limit(redis, f"key:{api_key.id}", settings.rate_limit_per_minute)
 
 
-async def _enforce_rate_limit(redis, identity: str, limit: int) -> None:
-    """Limiter errors as HTTP: 429 when over the limit, 503 when Redis is down."""
+async def rate_limit_key_best_effort(
+    api_key: ApiKey = Depends(get_api_key),
+    redis=Depends(get_redis_pool),
+) -> None:
+    """Per-key limit that lets the request through when Redis is down."""
+    settings = get_settings()
+    await _enforce_rate_limit(
+        redis, f"key:{api_key.id}", settings.rate_limit_per_minute, fail_closed=False
+    )
+
+
+async def _enforce_rate_limit(redis, identity: str, limit: int, fail_closed: bool = True) -> None:
+    """Limiter errors as HTTP: 429 when over the limit.
+
+    When Redis is down: 503 if fail_closed (query and uploads must not run
+    unchecked), otherwise the request is allowed through.
+    """
     settings = get_settings()
     try:
         await check_rate_limit(
@@ -97,11 +125,12 @@ async def _enforce_rate_limit(redis, identity: str, limit: int) -> None:
             headers={"Retry-After": str(e.retry_after)},
         )
     except RateLimitUnavailable:
-        # Fail closed: a request must never slip through unchecked because Redis is down.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "service_unavailable", "message": "Rate limiting is temporarily unavailable."},
-        )
+        if fail_closed:
+            # Fail closed: a request must never slip through unchecked because Redis is down.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "service_unavailable", "message": "Rate limiting is temporarily unavailable."},
+            )
 
 
 __all__ = [
@@ -111,4 +140,6 @@ __all__ = [
     "get_redis_pool",
     "rate_limit_ip",
     "rate_limit_key",
+    "rate_limit_ip_best_effort",
+    "rate_limit_key_best_effort",
 ]
