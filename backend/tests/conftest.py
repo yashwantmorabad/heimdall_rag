@@ -24,7 +24,25 @@ from app.db.models.chunk import Chunk as ChunkModel
 from app.db.models.document import Document
 from app.db.models.tenant import Tenant
 from app.db.models.usage_event import UsageEvent as UsageEventModel
+from redis.exceptions import RedisError
+class FakeRedis:
+    """Minimal in-memory Redis client (INCR/EXPIRE) so tests do not need Redis."""
 
+    def __init__(self):
+        self.counters: dict[str, int] = {}
+        self.ttls: dict[str, int] = {}
+        self.available = True
+
+    async def incr(self, key: str) -> int:
+        if not self.available:
+            raise RedisError("Redis unavailable")
+        self.counters[key] = self.counters.get(key, 0) + 1
+        return self.counters[key]
+
+    async def expire(self, key: str, ttl: int) -> bool:
+        self.ttls[key] = ttl
+        return True
+    
 # ──────────────────────────────────────────────────────────────────────────────
 # Guard: validate TEST_DATABASE_URL BEFORE any engine is created
 # ──────────────────────────────────────────────────────────────────────────────
@@ -137,8 +155,12 @@ async def override_get_session(db_session: AsyncSession):
         yield db_session
     
     app.dependency_overrides[original_get_session] = _get_test_session
+    # The rate limiter reads app.state.redis; a fresh fake per test keeps the
+    # counters (and the limits) isolated.
+    app.state.redis = FakeRedis()
     yield
     app.dependency_overrides.clear()
+    app.state.redis = None
 
 
 # ──────────────────────────────────────────────────────────────────────────────

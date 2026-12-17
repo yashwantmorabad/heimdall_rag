@@ -13,8 +13,6 @@ from app.services.usage import QuotaExceededError, check_query_quota, record_usa
 
 router = APIRouter()
 
-# local development only until rate limits exist (Phase 2)
-
 MAX_QUESTION_LENGTH = 2000  # fallback; can move to settings later
 
 

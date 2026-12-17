@@ -38,8 +38,10 @@ async def close_redis_pool():
 @asynccontextmanager
 async def redis_lifespan(app):
     "FastAPI lifespan handler for redis pool."
-    await get_redis_pool()
+    pool = await get_redis_pool()
+    app.state.redis = pool
     yield
+    app.state.redis = None
     await close_redis_pool()
 
 _all__ = ["get_redis_pool", "close_redis_pool", "redis_lifespan"]

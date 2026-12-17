@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.openapi.utils import get_openapi
 
 from app.core.queue import redis_lifespan
@@ -7,6 +7,7 @@ from app.api.v1 import documents as documents_router
 from app.api.v1 import query as query_router
 from app.api.v1 import keys as keys_router
 from app.api.v1 import usage as usage_router
+from app.api.deps import rate_limit_ip, rate_limit_key
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -18,10 +19,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Heimdall", version="0.1.0", lifespan=lifespan)
 
-app.include_router(keys_router.router, prefix="/v1")
-app.include_router(documents_router.router, prefix="/v1")
-app.include_router(query_router.router, prefix="/v1")
-app.include_router(usage_router.router, prefix="/v1")
+RATE_LIMIT_DEPS = [Depends(rate_limit_ip), Depends(rate_limit_key)]
+
+app.include_router(keys_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS)
+app.include_router(documents_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS)
+app.include_router(query_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS)
+app.include_router(usage_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS)
 
 # Add API Key security scheme to OpenAPI schema
 def custom_openapi():

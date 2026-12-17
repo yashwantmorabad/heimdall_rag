@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_session
 from app.services.keys import authenticate_api_key
 from app.db.models.api_key import ApiKey
+from app.core.config import get_settings
+from app.services.rate_limit import RateLimitExceeded, RateLimitUnavailable, check_rate_limit
 
 async def get_api_key(
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
@@ -55,10 +57,58 @@ async def get_tenant_id(api_key: ApiKey = Depends(get_api_key)) -> UUID:
     "Extract the tenant_id from the authenticated API key."
     return api_key.tenant_id
 
-from fastapi import Depends, Request
+from fastapi import Request
 
 async def get_redis_pool(request: Request):
-    "Dependency to get Redis pool from app state."
-    return request.app.state.redis
+    """Redis client from app state (set by the lifespan). None if it is not running."""
+    return getattr(request.app.state, "redis", None)
 
-__all__ = ["get_api_key", "require_scope", "get_tenant_id", "get_redis_pool"]
+
+async def rate_limit_ip(request: Request, redis=Depends(get_redis_pool)) -> None:
+    """Per-IP fixed-window limit. Runs before the API key is verified."""
+    settings = get_settings()
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(redis, f"ip:{ip}", settings.rate_limit_per_ip_per_minute)
+
+
+async def rate_limit_key(
+    api_key: ApiKey = Depends(get_api_key),
+    redis=Depends(get_redis_pool),
+) -> None:
+    """Per-API-key fixed-window limit. Runs after the key has been verified."""
+    settings = get_settings()
+    await _enforce_rate_limit(redis, f"key:{api_key.id}", settings.rate_limit_per_minute)
+
+
+async def _enforce_rate_limit(redis, identity: str, limit: int) -> None:
+    """Limiter errors as HTTP: 429 when over the limit, 503 when Redis is down."""
+    settings = get_settings()
+    try:
+        await check_rate_limit(
+            redis,
+            identity,
+            limit,
+            timeout_seconds=settings.rate_limit_redis_timeout_seconds,
+        )
+    except RateLimitExceeded as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "rate_limited", "message": str(e)},
+            headers={"Retry-After": str(e.retry_after)},
+        )
+    except RateLimitUnavailable:
+        # Fail closed: a request must never slip through unchecked because Redis is down.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "service_unavailable", "message": "Rate limiting is temporarily unavailable."},
+        )
+
+
+__all__ = [
+    "get_api_key",
+    "require_scope",
+    "get_tenant_id",
+    "get_redis_pool",
+    "rate_limit_ip",
+    "rate_limit_key",
+]
