@@ -73,14 +73,13 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Done when: cross-tenant access is denied without revealing another tenant's resource, and foreign-tenant resources return 404.
 ## Phase 2: Tenancy, keys, and limits (weeks 4 to 5)
 
-- [ ] **TASK-020** Implement signup and login endpoints with password hashing (argon2id) and secure session cookies (HTTP-only, Secure, SameSite).
-  - Done when: valid credentials work, invalid credentials are rejected, and passwords are never stored in plaintext.
 - [x] **TASK-040** Add API-key scopes (`query`, `documents`, `admin`), expiry, revoke, rotate, last-used tracking, and `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}`.
   - Done when: revoked and expired keys stop working, scopes are enforced, keys can be listed without exposing secrets, and plaintext keys are never logged or stored.
 - [x] **TASK-041** Enforce the configured maximum number of active keys per tenant (default 5).
   - Done when: key creation beyond the limit is rejected safely and tests cover the limit.
-- [ ] **TASK-042** Implement Redis rate limiting per API key and per IP, including login and signup.
+- [x] **TASK-042** Implement Redis rate limiting per API key and per IP, including login and signup.
   - Done when: excess requests return HTTP 429 with `Retry-After`; rate limiting happens before expensive RAG work; and if Redis is unavailable, query requests fail closed with HTTP 503 rather than bypassing limits.
+  - Note: the per-key and per-IP limiting is done and verified. The login and signup part moved to Phase 4 as TASK-020, because those endpoints do not exist yet.
 - [x] **TASK-043** Record `usage_events` and enforce monthly tenant quotas.
   - Done when: usage is recorded consistently for queries and uploads, and requests over quota are rejected (429) before expensive RAG work.
 - [x] **TASK-044** Implement `GET /v1/usage`.
@@ -113,6 +112,8 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
  
 - [ ] **TASK-080** Scaffold the Next.js app with TypeScript, Tailwind, and the agreed design tokens.
   - Done when: the frontend runs locally and uses the API rather than duplicating backend business logic.
+- [ ] **TASK-020** Implement signup and login endpoints with password hashing (argon2id) and secure session cookies (HTTP-only, Secure, SameSite), and rate limit them per IP.
+  - Done when: valid credentials work, invalid credentials are rejected, passwords are never stored in plaintext, and excess login or signup attempts return HTTP 429 with `Retry-After` using the Redis limiter from TASK-042 (moved here from Phase 2).
 - [ ] **TASK-081** Implement login and signup pages.
   - Done when: successful, failed, and rate-limited states are handled and session behavior is secure.
 - [ ] **TASK-082** Implement the API keys page.
