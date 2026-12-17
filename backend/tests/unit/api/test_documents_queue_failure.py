@@ -46,14 +46,12 @@ async def api_key_headers(db_session):
     TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
     
     # Ensure tenant exists
-    result = await db_session.execute(select(Tenant).where(Tenant.id == UUID("11111111-1111-1111-1111-111111111111")))
-    tenant = result.scalar_one_or_none()
-    if tenant is None:
-        from sqlalchemy.dialects.postgresql import insert as pg_insert
-        await db_session.execute(
-            pg_insert(Tenant).values(id=TENANT_ID, name="test-tenant")
-        )
-        await db_session.commit()
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    await db_session.execute(
+        pg_insert(Tenant).values(id=TENANT_ID, name="test-tenant")
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+    await db_session.commit()
     
     api_key, full_key = await create_api_key(db_session, TENANT_ID, "Test Key", ["documents", "query"])
     await db_session.commit()

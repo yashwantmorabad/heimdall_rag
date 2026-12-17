@@ -16,7 +16,9 @@ from app.services.documents import (
     list_documents,
 )
 from app.db.models.document import Document
+from app.db.models.api_key import ApiKey
 from app.core.config import get_settings
+from app.services.usage import record_usage
 
 router = APIRouter()
 
@@ -29,6 +31,7 @@ router = APIRouter()
 async def upload_document(
     file: UploadFile = File(...),
     tenant_id: UUID = Depends(get_tenant_id),
+    api_key: ApiKey = Depends(get_api_key),
     session=Depends(get_session),
 ):
     """
@@ -88,6 +91,8 @@ async def upload_document(
             if saved_path and saved_path.exists():
                 saved_path.unlink(missing_ok=True)
             raise
+        
+        await record_usage(session, tenant_id, api_key.id, kind="upload", bytes_=saved_path.stat().st_size)
 
         return {"document_id": str(document_id), "status": "queued"}
 

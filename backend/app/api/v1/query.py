@@ -1,11 +1,15 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.deps import require_scope, get_tenant_id
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_scope, get_tenant_id, get_api_key, get_session
+from app.db.models.api_key import ApiKey
 from app.rag.pipeline import answer_question
 from app.rag.generation.llm import OllamaLLM
 from app.schemas.query import QueryRequest, QueryResponse, Source, Timings
 from app.core.config import get_settings
+from app.services.usage import record_usage
 
 router = APIRouter()
 
@@ -22,6 +26,8 @@ MAX_QUESTION_LENGTH = 2000  # fallback; can move to settings later
 async def query_endpoint(
     request: QueryRequest,
     tenant_id: UUID = Depends(get_tenant_id),
+    api_key: ApiKey = Depends(get_api_key),
+    session: AsyncSession = Depends(get_session),
 ) -> QueryResponse:
     """
     Ask a question and get an answer with sources.
@@ -54,6 +60,7 @@ async def query_endpoint(
                 detail={"code": "service_unavailable", "message": "LLM service is temporarily unavailable. Please try again later."},
             ) from e
         raise
+    await record_usage(session, tenant_id, api_key.id, kind="query")
 
     # Map PipelineResult -> QueryResponse
     sources = [

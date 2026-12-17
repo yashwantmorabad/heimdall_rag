@@ -27,13 +27,11 @@ async def api_key_headers(db_session):
     TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 
     # Ensure tenant exists
-    result = await db_session.execute(select(Tenant).where(Tenant.id == TENANT_ID))
-    tenant = result.scalar_one_or_none()
-    if tenant is None:
-        await db_session.execute(
-            pg_insert(Tenant).values(id=TENANT_ID, name="test-tenant")
-        )
-        await db_session.commit()
+    await db_session.execute(
+        pg_insert(Tenant).values(id=TENANT_ID, name="test-tenant")
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+    await db_session.commit()
 
     api_key, full_key = await create_api_key(db_session, TENANT_ID, "Test Key", ["query"])
     return {"X-API-Key": full_key}
@@ -69,13 +67,11 @@ class TestQueryEndpoint:
         from sqlalchemy.dialects.postgresql import insert as pg_insert
 
         TENANT_ID = UUID("22222222-2222-2222-2222-222222222222")
-        result = await db_session.execute(select(Tenant).where(Tenant.id == TENANT_ID))
-        tenant = result.scalar_one_or_none()
-        if tenant is None:
-            await db_session.execute(
-                pg_insert(Tenant).values(id=TENANT_ID, name="test-tenant-2")
-            )
-            await db_session.commit()
+        await db_session.execute(
+            pg_insert(Tenant).values(id=TENANT_ID, name="test-tenant-2")
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
+        await db_session.commit()
 
         api_key, full_key = await create_api_key(db_session, TENANT_ID, "Test Key", ["documents"])
 

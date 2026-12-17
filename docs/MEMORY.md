@@ -45,7 +45,7 @@ Metrics: Recall@K (K=1,3,5), Strict Recall@K, Doc/Page Recall@K, distance stats 
 
 Reports saved to `evals/reports/eval_YYYYMMDD_HHMMSS.json`.
 
-Tests: 144 tests pass in about 12 minutes (re-run `python -m pytest -q` from `backend` to confirm). SQLAlchemy pinned to 2.0.55 (Windows Application Control blocks `_cache_key_cy.pyd`).
+Tests: 197 tests pass in about 28 minutes on this machine (re-run `python -m pytest -q` from `backend` to confirm). SQLAlchemy pinned to 2.0.55 (Windows Application Control blocks `_cache_key_cy.pyd`).
 
 Environment is set up: Docker (PostgreSQL + pgvector, Redis, ports bound to localhost only), Alembic migrations 0001 to 1c7b70d692aa applied (unique constraint on documents.tenant_id + filename), Ollama running `qwen3:4b` (about 3.2 GB, 100% GPU, thinking off, context 4096), embedding and reranker models cached on `E:\ai\hf-cache`. Sample documents are in `samples/` and 30 sample questions (21 answerable, 9 not) are in `evals/datasets/sample_questions.jsonl`.
 
@@ -70,11 +70,12 @@ Working mode: opencode is used as a read-only tutor. It shows code in the chat a
 - Document CRUD (TASK-025): GET /v1/documents (paginated), GET /v1/documents/{id}, DELETE /v1/documents/{id} (cascades chunks + file), all tenant-scoped, 404 for foreign tenants
 - POST /v1/query (TASK-026): shared pipeline in `app/rag/pipeline.py`, schemas in `app/schemas/query.py`, endpoint in `app/api/v1/query.py` with 401/403/422/503, guardrail at distance > 0.42, async via `asyncio.to_thread` (embedder) and `httpx.AsyncClient` (LLM), tests in `tests/unit/api/test_query.py` and `tests/isolation/test_query_isolation.py`, manual verified: 9:30 PM answer with source, unanswerable returns abstention, 401 without key
 - Phase 2 Pieces 1-2 (TASK-040, TASK-041): per-IP rate-limit settings (`RATE_LIMIT_PER_IP_PER_MINUTE`, `RATE_LIMIT_REDIS_TIMEOUT_SECONDS`) in config + .env.example; admin key endpoints in `app/api/v1/keys.py` (GET/POST /v1/keys, DELETE /v1/keys/{id}, POST /v1/keys/{id}/rotate) with scope validation (query/documents/admin only, else 422), active-key limit 5 → 409 `key_limit_reached`, revoke, rotate (one transaction, same scopes/expiry, new secret shown once), expired+revoked keys share one 401 body; service functions in `app/services/keys.py` (`validate_scopes`, `KeyLimitError`, list/get/revoke/rotate; expired+revoked keys excluded from the active count); CLI `create-key` gets scope validation via the service; 11 service + 13 API tests in `tests/unit`; full suite 185 passed in 25 min.
-- Test stability fix: `backend/pytest.ini` sets `asyncio_default_fixture_loop_scope = session` and `asyncio_default_test_loop_scope = session`; one shared event loop stops cross-test "tenant not present" FK races from table-wiping cleanups.
+- Test stability fixes (three separate causes of "tenant not present" FK errors): `backend/pytest.ini` uses function-scoped asyncio loops (a session loop deferred async fixture teardown, so one test's table wipe deleted the next test's tenant); tenant fixtures insert with `INSERT ... ON CONFLICT DO NOTHING` (a plain SELECT can see a row another transaction is deleting); `backend/tests/conftest.py` takes a session lock on the test database so only one pytest session can run at a time (two sessions delete each other's rows).
+- Phase 2 Piece 3 (TASK-043 recording half): `usage_events` table (`app/db/models/usage_event.py`, migration 0005) with tenant FK + index and a kind CHECK; usage service `app/services/usage.py` (`record_usage`, `get_month_usage`, `month_bounds`, injected clock, half-open UTC calendar month); POST /v1/query records one `query` event after the pipeline (guardrail refusals count against quota); POST /v1/documents records one `upload` event with the stored file size; rejected requests (401/403/422/429/503) record nothing; 7 service + 5 endpoint tests; full suite 197 passed in 28 min. Monthly quota enforcement is still open (Piece 4), so TASK-043 stays unticked.
 
 ## Current Task
 
-Phase 2 Pieces 1-2 (TASK-040, TASK-041) COMPLETE, verified by full suite (185 passed). Next: Piece 3 — usage_events table + recording query/upload events (TASK-043).
+Phase 2 Piece 3 (usage_events recording) COMPLETE. Next: Piece 4 — monthly tenant quota check before the query pipeline + `GET /v1/usage` (TASK-043 quota half, TASK-044).
  
 ## Known Issues and Blockers
 
@@ -85,8 +86,7 @@ Phase 2 Pieces 1-2 (TASK-040, TASK-041) COMPLETE, verified by full suite (185 pa
 - `make` is not available on Windows; run the commands directly.
 - Harmless: httpx deprecation warning in tests, Hugging Face symlink warning, LF/CRLF Git warnings.
 - First Ollama response takes 25 to 35 seconds while the model loads.
-
-Test-database guard is too loose (accepts names that don't end in _test). Fix later; not a blocker.
+- Only one pytest session may use `heimdall_test` at a time; a second one exits immediately with "Another pytest session is already using heimdall_test".
 ## Pending Documentation Updates
  
 The following finalized architecture decisions must be confirmed in `DECISIONS.md`:
@@ -114,4 +114,4 @@ Remove each item from this section once it has been recorded and checked.
 - Check architecture-related statements against `ARCHITECTURE.md` and permanent decisions against `DECISIONS.md`.
 - Do not duplicate the full task list or permanent architecture decisions here.
 - Update the last-updated date whenever this file changes.
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-09

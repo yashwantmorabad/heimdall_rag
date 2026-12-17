@@ -21,7 +21,7 @@ async def tenants(db_session):
         pg_insert(Tenant).values([
             {"id": TENANT_A, "name": "usage-tenant-a"},
             {"id": TENANT_B, "name": "usage-tenant-b"},
-        ])
+        ]).on_conflict_do_nothing(index_elements=["id"])
     )
     await db_session.commit()
     return TENANT_A, TENANT_B

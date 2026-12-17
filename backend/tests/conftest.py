@@ -1,7 +1,9 @@
 """Pytest fixtures for integration tests (test database only)."""
 
 
+import os
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -43,6 +45,38 @@ def validate_test_database_url(url: str|None)-> None:
 
 settings = get_settings()
 validate_test_database_url(settings.test_database_url)
+
+# ──────────────────────────────────────────────────────────────────────────────
+# One pytest session per database
+# ──────────────────────────────────────────────────────────────────────────────
+# The db_session fixture wipes every row before/after each test, so two pytest
+# sessions on the same database delete each other's tenants (FK violations).
+# The OS lock is released automatically when the process exits, so a crashed
+# run never leaves a stale lock behind.
+@pytest.fixture(scope="session", autouse=True)
+def _single_test_session():
+    lock_path = Path(tempfile.gettempdir()) / "heimdall_test_suite.lock"
+    handle = open(lock_path, "a+b")
+    handle.seek(0)
+    handle.write(b"\0")
+    handle.flush()
+    handle.seek(0)
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        pytest.exit(
+            "Another pytest session is already using heimdall_test. "
+            "Wait for it to finish before starting this one.",
+            returncode=1,
+        )
+    yield
+    handle.close()
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Test engine with NullPool (no connection pooling → no event-loop affinity)
