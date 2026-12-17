@@ -158,3 +158,48 @@ class TestQueryQuota:
 
         assert response.status_code == 200
         assert await _count_events(db_session, "query") == 1
+
+class TestUsageEndpoint:
+    async def test_returns_current_month_usage(self, client, key_and_headers, db_session):
+        _, headers = key_and_headers
+        db_session.add_all([
+            UsageEvent(tenant_id=TENANT_ID, api_key_id=None, kind="query"),
+            UsageEvent(tenant_id=TENANT_ID, api_key_id=None, kind="upload", bytes=120),
+        ])
+        await db_session.commit()
+
+        fake_settings = SimpleNamespace(monthly_query_quota=1000)
+        with patch("app.api.v1.usage.get_settings", return_value=fake_settings):
+            response = await client.get("/v1/usage", headers=headers)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["queries_used"] == 1
+        assert body["uploads"] == 1
+        assert body["bytes_uploaded"] == 120
+        assert body["query_quota"] == 1000
+        assert body["queries_remaining"] == 999
+        assert body["period_start"].endswith("-01T00:00:00+00:00")
+        assert body["quota_resets_at"] == body["period_end"]
+
+    async def test_is_tenant_scoped(self, client, key_and_headers, db_session):
+        _, headers = key_and_headers
+        other_tenant = UUID("22222222-2222-2222-2222-222222222222")
+        await db_session.execute(
+            pg_insert(Tenant).values(id=other_tenant, name="other-usage-tenant")
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
+        await db_session.commit()
+        db_session.add_all([
+            UsageEvent(tenant_id=TENANT_ID, api_key_id=None, kind="query"),
+            UsageEvent(tenant_id=other_tenant, api_key_id=None, kind="query"),
+        ])
+        await db_session.commit()
+
+        response = await client.get("/v1/usage", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["queries_used"] == 1
+
+    async def test_requires_api_key(self, client):
+        response = await client.get("/v1/usage")
+        assert response.status_code == 401

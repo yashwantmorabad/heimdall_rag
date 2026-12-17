@@ -6,6 +6,7 @@ from app.core.queue import redis_lifespan
 from app.api.v1 import documents as documents_router
 from app.api.v1 import query as query_router
 from app.api.v1 import keys as keys_router
+from app.api.v1 import usage as usage_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -20,6 +21,7 @@ app = FastAPI(title="Heimdall", version="0.1.0", lifespan=lifespan)
 app.include_router(keys_router.router, prefix="/v1")
 app.include_router(documents_router.router, prefix="/v1")
 app.include_router(query_router.router, prefix="/v1")
+app.include_router(usage_router.router, prefix="/v1")
 
 # Add API Key security scheme to OpenAPI schema
 def custom_openapi():
