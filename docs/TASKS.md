@@ -81,7 +81,7 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Done when: key creation beyond the limit is rejected safely and tests cover the limit.
 - [ ] **TASK-042** Implement Redis rate limiting per API key and per IP, including login and signup.
   - Done when: excess requests return HTTP 429 with `Retry-After`; rate limiting happens before expensive RAG work; and if Redis is unavailable, query requests fail closed with HTTP 503 rather than bypassing limits.
-- [ ] **TASK-043** Record `usage_events` and enforce monthly tenant quotas.
+- [x] **TASK-043** Record `usage_events` and enforce monthly tenant quotas.
   - Done when: usage is recorded consistently for queries and uploads, and requests over quota are rejected (429) before expensive RAG work.
 - [ ] **TASK-044** Implement `GET /v1/usage`.
   - Done when: authenticated tenants can view only their own usage and quota information.

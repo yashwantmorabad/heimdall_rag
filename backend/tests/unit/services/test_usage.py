@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db.models.tenant import Tenant
 from app.db.models.usage_event import UsageEvent
-from app.services.usage import get_month_usage, record_usage
+from app.services.usage import get_month_usage, record_usage, QuotaExceededError, check_query_quota
 
 TENANT_A = UUID("aaaaaaaa-0000-0000-0000-000000000001")
 TENANT_B = UUID("bbbbbbbb-0000-0000-0000-000000000002")
@@ -119,3 +119,28 @@ class TestGetMonthUsage:
         )
         assert usage["queries"] == 0
         assert usage["period_start"] == datetime(2027, 1, 1, tzinfo=timezone.utc)
+
+class TestCheckQueryQuota:
+    async def test_under_quota_returns_used_count(self, db_session, tenants):
+        tenant_id, _ = tenants
+        db_session.add_all([_event(tenant_id, "query", NOW)])
+        await db_session.commit()
+
+        used = await check_query_quota(db_session, tenant_id, quota=10, now=NOW)
+        assert used == 1
+
+    async def test_at_quota_raises(self, db_session, tenants):
+        tenant_id, _ = tenants
+        db_session.add_all([_event(tenant_id, "query", NOW)])
+        await db_session.commit()
+
+        with pytest.raises(QuotaExceededError):
+            await check_query_quota(db_session, tenant_id, quota=1, now=NOW)
+
+    async def test_only_query_events_count(self, db_session, tenants):
+        tenant_id, _ = tenants
+        db_session.add_all([_event(tenant_id, "upload", NOW, bytes_=10)])
+        await db_session.commit()
+
+        used = await check_query_quota(db_session, tenant_id, quota=10, now=NOW)
+        assert used == 0

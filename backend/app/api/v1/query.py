@@ -9,7 +9,7 @@ from app.rag.pipeline import answer_question
 from app.rag.generation.llm import OllamaLLM
 from app.schemas.query import QueryRequest, QueryResponse, Source, Timings
 from app.core.config import get_settings
-from app.services.usage import record_usage
+from app.services.usage import QuotaExceededError, check_query_quota, record_usage
 
 router = APIRouter()
 
@@ -49,7 +49,13 @@ async def query_endpoint(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={"code": "invalid_question", "message": f"Question exceeds {max_len} characters"},
         )
-
+    try:
+        await check_query_quota(session, tenant_id, settings.monthly_query_quota)
+    except QuotaExceededError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "quota_exceeded", "message": str(e)},
+        )
     # Run pipeline
     try:
         result = await answer_question(tenant_id, request.question.strip(), llm=OllamaLLM())

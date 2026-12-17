@@ -1,4 +1,5 @@
 import io
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -128,3 +129,32 @@ class TestUploadUsageRecording:
 
         assert response.status_code == 422
         assert await _count_events(db_session) == 0
+
+class TestQueryQuota:
+    async def test_over_quota_returns_429_without_calling_pipeline(self, client, key_and_headers, db_session):
+        _, headers = key_and_headers
+        # Give the tenant one query event; quota is 1 -> already at the limit
+        db_session.add(UsageEvent(tenant_id=TENANT_ID, api_key_id=None, kind="query"))
+        await db_session.commit()
+
+        fake_settings = SimpleNamespace(monthly_query_quota=1)
+        with patch("app.api.v1.query.get_settings", return_value=fake_settings):
+            with patch("app.api.v1.query.answer_question", new_callable=AsyncMock) as mock_answer:
+                response = await client.post("/v1/query", json={"question": "What is X?"}, headers=headers)
+
+        assert response.status_code == 429
+        assert response.json()["detail"]["code"] == "quota_exceeded"
+        mock_answer.assert_not_called()
+        assert await _count_events(db_session, "query") == 1
+
+    async def test_under_quota_allows_query(self, client, key_and_headers, db_session):
+        _, headers = key_and_headers
+
+        fake_settings = SimpleNamespace(monthly_query_quota=10)
+        with patch("app.api.v1.query.get_settings", return_value=fake_settings):
+            with patch("app.api.v1.query.answer_question", new_callable=AsyncMock) as mock_answer:
+                mock_answer.return_value = _pipeline_result(refused=False)
+                response = await client.post("/v1/query", json={"question": "What is X?"}, headers=headers)
+
+        assert response.status_code == 200
+        assert await _count_events(db_session, "query") == 1

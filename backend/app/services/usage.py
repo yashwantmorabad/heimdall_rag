@@ -54,3 +54,21 @@ async def get_month_usage(
         "period_start": start,
         "period_end": end,
     }
+
+class QuotaExceededError(Exception):
+    def __init__(self, quota: int, used: int):
+        self.quota = quota
+        self.used = used
+        super().__init__(f"Monthly Quota exceeded: {used} of {quota} quries used.")
+
+async def check_query_quota(
+    session: AsyncSession,
+    tenant_id: UUID,
+    quota: int,
+    now: datetime | None = None,
+) -> int:
+    """Return queries used this month; raise QuotaExceededError when the quota is reached."""
+    used = (await get_month_usage(session, tenant_id, now=now))["queries"]
+    if used >= quota:
+        raise QuotaExceededError(quota, used)
+    return used
