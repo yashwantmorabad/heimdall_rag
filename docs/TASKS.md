@@ -36,7 +36,7 @@ Last updated: 2026-11-05
 - [x] **TASK-012** Verify the local AI runtime and model configuration.
   - Done when: Ollama can run the selected local LLM, and the selected embedding and reranking models can be loaded locally. Record any hardware limitation and use a suitable smaller fallback model, without making a paid service mandatory.
 - [ ] **TASK-013** Align the starter files with the finalized architecture.
-  - Done when: `backend/pyproject.toml` uses **arq** (not Celery) and includes an argon2 password-hashing library; `.env.example` contains the settings used by the architecture (`LLM_BASE_URL`, `LLM_MODEL_NAME`, `LLM_API_KEY`, embedding and reranker models, thresholds, limits); the `heimdall-rag` skill and `AGENTS.md` use the `X-API-Key` header and arq; `DECISIONS.md` records arq, `X-API-Key`, and Redis fail-closed (503); and no file still mentions Celery.
+  - Done when: the backend dependency file uses **arq** (not Celery) and includes an argon2 password-hashing library; `.env.example` contains the settings used by the architecture (`LLM_BASE_URL`, `LLM_MODEL_NAME`, `LLM_API_KEY`, embedding and reranker models, thresholds, limits); the project skills under `.agents/skills/` and `.opencode/skills/` use the `X-API-Key` header and arq; `DECISIONS.md` records arq, `X-API-Key`, and Redis fail-closed (503); and no file still mentions Celery.
 
 - [x] **TASK-032** Cleaner (rag/ingestion/cleaner.py) plus tests. Done when whitespace and control characters are normalized, with no injection filtering.
 - [x] **TASK-033** Parser (parser.py) plus tests. Done when PDF, TXT, and Markdown are read; PDFs are checked by magic bytes; empty, scanned, and encrypted PDFs fail clearly; page numbers are kept.

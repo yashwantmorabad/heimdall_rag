@@ -52,7 +52,7 @@ Last updated: 2026-10-09
 | `docs/DESIGN.md` | Watchtower look and feel |
 | `docs/DECISIONS.md` | Why important choices were made (ADRs) |
 | `docs/MEMORY.md` | Current project state and next step |
-| `AGENTS.md` | Instructions for AI coding agents |
+| `.agents/skills/`, `.opencode/skills/` | Per-area instructions for AI coding agents (9 skills each) |
 | `.agents/skills/` | Project skills for Antigravity (and `.opencode/skills/` for opencode) |
  
 ## 5. Current status
