@@ -59,7 +59,7 @@ class QuotaExceededError(Exception):
     def __init__(self, quota: int, used: int):
         self.quota = quota
         self.used = used
-        super().__init__(f"Monthly Quota exceeded: {used} of {quota} quries used.")
+        super().__init__(f"Monthly Quota exceeded: {used} of {quota} queries used.")
 
 async def check_query_quota(
     session: AsyncSession,
