@@ -22,7 +22,10 @@ from app.core.config import get_settings
 from app.db.models.api_key import ApiKey
 from app.db.models.chunk import Chunk as ChunkModel
 from app.db.models.document import Document
+from app.db.models.feedback import Feedback
+from app.db.models.span import Span
 from app.db.models.tenant import Tenant
+from app.db.models.trace import Trace
 from app.db.models.usage_event import UsageEvent as UsageEventModel
 from redis.exceptions import RedisError
 class FakeRedis:
@@ -125,6 +128,9 @@ async def db_session() -> AsyncSession:
         await session.execute(delete(ChunkModel))
         await session.execute(delete(Document))
         await session.execute(delete(UsageEventModel))
+        await session.execute(delete(Feedback))
+        await session.execute(delete(Span))
+        await session.execute(delete(Trace))
         await session.execute(delete(ApiKey))
         await session.execute(delete(Tenant))
         await session.commit()
@@ -133,10 +139,12 @@ async def db_session() -> AsyncSession:
         yield session
 
     # Also cleanup after test for safety
-    async with AsyncTestSessionLocal() as session:
         await session.execute(delete(ChunkModel))
         await session.execute(delete(Document))
         await session.execute(delete(UsageEventModel))
+        await session.execute(delete(Feedback))
+        await session.execute(delete(Span))
+        await session.execute(delete(Trace))
         await session.execute(delete(ApiKey))
         await session.execute(delete(Tenant))
         await session.commit()
