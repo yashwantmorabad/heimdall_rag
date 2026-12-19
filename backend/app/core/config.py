@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     monthly_query_quota: int = 1000
     trace_retention_days: int = 30
 
+    # Trace privacy controls
+    trace_question_preview_length: int = 200
+    trace_store_question_preview: bool = True
+
     # Test database (optional, for integration tests)
     test_database_url: str | None = None
 

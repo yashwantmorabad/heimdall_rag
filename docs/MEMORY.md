@@ -83,6 +83,7 @@ Working mode: opencode is used as a read-only tutor. It shows code in the chat a
 - Phase 2 manual verification (tests A-F, against real Redis and PostgreSQL, 2026-12-18): **A** per-key limit - five calls to `GET /v1/usage` returned `200 200 200 429 429` with `Retry-After: 27`, and 200 again once the minute bucket rolled over; **B** counter TTL - `redis-cli TTL` on the `rl:key:*` and `rl:ip:*` keys returned 95 and 97 (never -1), and older buckets expired on their own; **C** monthly quota with `MONTHLY_QUERY_QUOTA=2` - two guardrail refusals returned 200 with `llm_ms: 0` (the LLM was never called) and the third returned 429 `quota_exceeded`, then `GET /v1/usage` showed `queries_used: 2`; **D** Redis down - `POST /v1/query` 503, `GET /v1/keys` 200, `GET /v1/usage` 200, a bad key still 401, and the first query after `docker compose start redis` returned 200 **without restarting the API** (the arq pool reconnected itself); **E** revoke - `POST /v1/keys` 201 with the secret shown once, `DELETE /v1/keys/{id}` 204, the revoked key then 401; **F** upload - 409 on a duplicate filename, 202 after deleting the old copy, the arq worker stored 2 embedded chunks and the document reached `ready`, and `GET /v1/usage` recorded `uploads: 1`, `bytes_uploaded: 2280`.
 - Typo fix: the quota error message said "quries" instead of "queries" (`app/services/usage.py`).
 - Test suite: 213 passed in 31 min (6 rate-limit + 5 quota + 3 usage-endpoint tests added in Pieces 4-5; 2 more added with the ADR-013 outage-policy fix). Slowest 10 tests: 21.1 s `test_ingest_replaces_chunks_on_reingest`, 18.7 s `test_delete_cross_tenant_isolation`, 16.6 s `test_delete_document_cascades_chunks`, 13.1 s `test_ask_flow_multiple_questions`, 12.9 s `test_ingest_txt_file`, 12.7 s `test_ingest_without_precreating_document`, 12.4 s `test_tenant_b_query_never_returns_tenant_a_chunks` (setup), 12.4 s `test_tenant_b_cannot_get_tenant_a_document` (setup), 12.4 s `test_create_authenticate_revoke_cycle`, 12.4 s `test_wrong_scope_fails` (setup). The DB is the bottleneck (~2 s per statement), not the code.
+- Phase 3a Piece 1 (TASK-007b recording half): structured JSON request logging in `app/core/logging.py` with a JSON formatter, `request_id`/`trace_id`/`tenant_id` ContextVars, and an HTTP logging middleware in `app/main.py`; logs contain only safe metadata (method, path, status, duration, IDs), never headers, bodies, query strings, API keys, prompts, or questions; trace privacy settings `TRACE_QUESTION_PREVIEW_LENGTH=200` and `TRACE_STORE_QUESTION_PREVIEW=true` were added to `app/core/config.py` and `.env.example`; targeted tests `tests/unit/core/test_logging.py` passed (`2 passed`) and existing `tests/unit/api/test_query.py` passed (`14 passed`).
 
 ## Current Task
 
@@ -94,7 +95,6 @@ Phase 2 code is COMPLETE and the full suite is green (`213 passed, 14 warnings i
 
 ## Known Issues and Blockers
 
-- Structured logging (part of TASK-007) is not implemented yet.
 - CI (TASK-011) runs only `tests/unit`; the `tests/integration` and `tests/isolation` suites are not in CI yet, even though `SECURITY.md` requires isolation tests in CI.
 - Node.js is not installed or checked (needed in Phase 4).
 - Windows Application Control blocks `.exe` launchers: always use `python -m ...` (pip, pytest, uvicorn, alembic, arq).
@@ -119,4 +119,4 @@ Phase 2 code is COMPLETE and the full suite is green (`213 passed, 14 warnings i
 - Check architecture-related statements against `ARCHITECTURE.md` and permanent decisions against `DECISIONS.md`.
 - Do not duplicate the full task list or permanent architecture decisions here.
 - Update the last-updated date whenever this file changes.
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-19

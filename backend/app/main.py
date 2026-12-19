@@ -1,6 +1,12 @@
+import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends
+from uuid import uuid4
+
+from fastapi import FastAPI, Depends, Request
 from fastapi.openapi.utils import get_openapi
+
+from app.core.logging import configure_logging, get_logger, request_id_var
+from app.core.queue import redis_lifespan
 
 from app.core.queue import redis_lifespan
 from app.api.v1 import documents as documents_router
@@ -23,6 +29,44 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Heimdall", version="0.1.0", lifespan=lifespan)
+
+configure_logging()
+request_logger = get_logger("heimdall.request")
+
+@app.middleware("http")
+async def structured_request_logging(request: Request, call_next):
+    request_id = uuid4().hex
+    token = request_id_var.set(request_id)
+    started_at = time.perf_counter()
+
+    try:
+        response = await call_next(request)
+    except Exception:
+        request_logger.error(
+            "request failed",
+            extra={
+                "event": "http_request",
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": 500,
+                "duration_ms": int((time.perf_counter() - started_at) * 1000),
+            },
+        )
+        raise
+    else:
+        request_logger.info(
+            "request completed",
+            extra={
+                "event": "http_request",
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": int((time.perf_counter() - started_at) * 1000),
+            },
+        )
+        return response
+    finally:
+        request_id_var.reset(token)
 
 # Query and uploads fail closed when Redis is down (they would burn LLM and
 # worker time unchecked). Key management and usage stay reachable so a leaked

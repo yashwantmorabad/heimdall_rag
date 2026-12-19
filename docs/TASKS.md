@@ -4,7 +4,7 @@ Work one task at a time: **read, understand, plan, implement, test, review, fix,
  
 Use `PRD.md` for what Heimdall must do and `ARCHITECTURE.md` for how it must work. If a task conflicts with the finalized architecture, follow the architecture and record any approved architecture decision in `DECISIONS.md`.
  
-Last updated: 2026-11-05
+Last updated: 2026-12-19
  
 ## Phase 0: Setup (about 3 days)
  
