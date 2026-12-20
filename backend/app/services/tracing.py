@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.db.models.span import Span
 from app.db.models.trace import Trace
 
+
 @dataclass(frozen=True)
 class SpanData:
     name: str
@@ -15,6 +16,7 @@ class SpanData:
     duration_ms: int
     status: str
     attributes: dict
+
 
 def _question_preview(question: str | None) -> str | None:
     if not question:
@@ -26,17 +28,18 @@ def _question_preview(question: str | None) -> str | None:
 
     return question[: settings.trace_question_preview_length]
 
+
 async def record_trace(
-        session: AsyncSession,
-        *,
-        trace_id: UUID,
-        tenant_id: UUID,
-        api_key_id: UUID | None,
-        status: str,
-        refused: bool,
-        latency_ms: int,
-        question: str | None,
-        spans: list[SpanData] | None = None,
+    session: AsyncSession,
+    *,
+    trace_id: UUID,
+    tenant_id: UUID,
+    api_key_id: UUID | None,
+    status: str,
+    refused: bool,
+    latency_ms: int,
+    question: str | None,
+    spans: list[SpanData] | None = None,
 ) -> Trace:
     trace = Trace(
         id=trace_id,
@@ -44,9 +47,13 @@ async def record_trace(
         api_key_id=api_key_id,
         status=status,
         refused=refused,
-        lantency_ms=latency_ms,
+        latency_ms=latency_ms,
         question_preview=_question_preview(question),
     )
+    session.add(trace)
+
+    # Flush trace first so its ID exists before spans reference it
+    await session.flush()
 
     for span_data in spans or []:
         session.add(
@@ -60,7 +67,10 @@ async def record_trace(
                 attributes=span_data.attributes,
             )
         )
-    await session.commit()
-    await session.refresh(trace)
-    return trace
 
+    try:
+        await session.commit()
+        return trace
+    finally:
+        # Trace finalization: commit attempted above; session owned by caller
+        pass

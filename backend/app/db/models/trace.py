@@ -12,7 +12,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlachemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -42,12 +42,12 @@ class Trace(Base):
     api_key_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("api_keys.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
     )
     status: Mapped[str] = mapped_column(Text, nullable=False)
     refused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    lantency_ms: Mapped[str | None] = mapped_column(Integer, nullable=True)
-    question_preview: Mapped[str | None] = mapped_column(Text, nullable= True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    question_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

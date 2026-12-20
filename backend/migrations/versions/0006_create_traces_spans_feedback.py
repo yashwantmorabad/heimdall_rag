@@ -1,7 +1,7 @@
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from almebic import op
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str ="0006_create_traces_spans_feedback"

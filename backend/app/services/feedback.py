@@ -16,6 +16,8 @@ class TraceNotFoundError(Exception):
 class FeedbackAlreadyExistsError(Exception):
     "This trace already has feedback."
 
+FeedbackAlreadyExists = FeedbackAlreadyExistsError
+
 async def create_feedback(
     session: AsyncSession,
     *,
