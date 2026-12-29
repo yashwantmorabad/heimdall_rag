@@ -137,5 +137,39 @@ def create_key(
         sys.exit(1)
 
 
+@app.command("purge-traces")
+def purge_traces(
+    retention_days: int | None = typer.Option(
+        None, "--retention-days", help="Override trace_retention_days from settings"
+    ),
+):
+    """
+    Delete traces older than the retention window (spans and feedback cascade).
+
+    Example:
+        python -m app.cli purge-traces
+        python -m app.cli purge-traces --retention-days 7
+    """
+    from datetime import datetime, timezone
+
+    from app.db.session import AsyncSessionLocal
+    from app.services.tracing import purge_old_traces
+
+    days = retention_days if retention_days is not None else get_settings().trace_retention_days
+
+    async def _purge():
+        async with AsyncSessionLocal() as session:
+            return await purge_old_traces(
+                session, now=datetime.now(timezone.utc), retention_days=days
+            )
+
+    try:
+        deleted = asyncio.run(_purge())
+        typer.echo(f"Deleted {deleted} trace(s) older than {days} day(s).")
+    except Exception as e:
+        typer.echo(f"Error: {e}", err=True)
+        sys.exit(1)
+
+
 if __name__ == "__main__":
     app()

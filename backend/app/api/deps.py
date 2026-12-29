@@ -10,6 +10,7 @@ from app.db.session import get_session
 from app.services.keys import authenticate_api_key
 from app.db.models.api_key import ApiKey
 from app.core.config import get_settings
+from app.core.logging import request_id_var
 from app.services.rate_limit import RateLimitExceeded, RateLimitUnavailable, check_rate_limit
 
 async def get_api_key(
@@ -56,6 +57,14 @@ def require_scope(required_scope: str):
 async def get_tenant_id(api_key: ApiKey = Depends(get_api_key)) -> UUID:
     "Extract the tenant_id from the authenticated API key."
     return api_key.tenant_id
+
+
+async def get_request_id() -> str:
+    "Extract the request_id (used as trace_id) from the request context."
+    rid = request_id_var.get()
+    if not rid:
+        raise RuntimeError("request_id not set in context")
+    return rid
 
 from fastapi import Request
 
@@ -137,6 +146,7 @@ __all__ = [
     "get_api_key",
     "require_scope",
     "get_tenant_id",
+    "get_request_id",
     "get_redis_pool",
     "rate_limit_ip",
     "rate_limit_key",

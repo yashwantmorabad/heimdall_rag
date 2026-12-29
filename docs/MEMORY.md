@@ -84,14 +84,15 @@ Working mode: opencode is used as a read-only tutor. It shows code in the chat a
 - Typo fix: the quota error message said "quries" instead of "queries" (`app/services/usage.py`).
 - Test suite: 213 passed in 31 min (6 rate-limit + 5 quota + 3 usage-endpoint tests added in Pieces 4-5; 2 more added with the ADR-013 outage-policy fix). Slowest 10 tests: 21.1 s `test_ingest_replaces_chunks_on_reingest`, 18.7 s `test_delete_cross_tenant_isolation`, 16.6 s `test_delete_document_cascades_chunks`, 13.1 s `test_ask_flow_multiple_questions`, 12.9 s `test_ingest_txt_file`, 12.7 s `test_ingest_without_precreating_document`, 12.4 s `test_tenant_b_query_never_returns_tenant_a_chunks` (setup), 12.4 s `test_tenant_b_cannot_get_tenant_a_document` (setup), 12.4 s `test_create_authenticate_revoke_cycle`, 12.4 s `test_wrong_scope_fails` (setup). The DB is the bottleneck (~2 s per statement), not the code.
 - Phase 3a Piece 1 (TASK-007b recording half): structured JSON request logging in `app/core/logging.py` with a JSON formatter, `request_id`/`trace_id`/`tenant_id` ContextVars, and an HTTP logging middleware in `app/main.py`; logs contain only safe metadata (method, path, status, duration, IDs), never headers, bodies, query strings, API keys, prompts, or questions; trace privacy settings `TRACE_QUESTION_PREVIEW_LENGTH=200` and `TRACE_STORE_QUESTION_PREVIEW=true` were added to `app/core/config.py` and `.env.example`; targeted tests `tests/unit/core/test_logging.py` passed (`2 passed`) and existing `tests/unit/api/test_query.py` passed (`14 passed`).
+- Phase 3a Pieces 2-6 (TASK-060, 061, 062 search+llm, 063, 064, 065, 067, 068 - tracing): migration 0006 (`traces`/`spans`/`feedback`, cascade FKs, tenant+time indexes; `alembic_version.version_num` widened to varchar(64) for long revision ids); `record_trace`/`list_traces`/`get_trace_detail`/`purge_old_traces` in `app/services/tracing.py` and `create_feedback` in `app/services/feedback.py`; `POST /v1/query` now finalizes a trace in a `finally` block (trace_id = the middleware request id, returned as the `X-Trace-Id` header; 429 quota responses deliberately record no trace; pipeline failures store an `error` trace); spans hold chunk/document IDs, counts, distances, model and token counts - never filenames, prompts, or text; `GET /v1/traces` (status filter, limit 1-100/offset, total), `GET /v1/traces/{id}` (spans + feedback, 404 for foreign tenants), `POST /v1/feedback` (409 duplicate, 404 foreign/missing); retention runs daily at 03:00 UTC via arq cron (only while the worker runs) and the `python -m app.cli purge-traces` command (same service function, smoke-tested). Tests: 4 service tracing + 6 service feedback + 4 retention + 4 query-tracing + 10 traces-API + 9 feedback-API, all passing; the reranker span is deferred to TASK-066.
 
 ## Current Task
 
-Phase 2 code is COMPLETE and the full suite is green (`213 passed, 14 warnings in 1855.96s (0:30:55)`). TASK-040, 041, 042, 043, 044, 045 are all ticked; the login/signup endpoints and their rate limiting moved to Phase 4 as TASK-020.
+Phase 3a (tracing, TASK-060 to 065/067/068) code is COMPLETE: traces, spans, feedback, X-Trace-Id, trace list/detail endpoints, feedback endpoint, retention. Full-suite verification was running at the time of this update; per-area test files all passed (see Completed).
 
-**Remaining for Phase 2:** none. The code is complete, the suite is green, and the manual A-F verification passed. Phase 2 is closed.
+**Remaining for Phase 3:** TASK-062's reranker span and TASK-066 (hybrid retrieval with RRF + local cross-encoder reranker) plus TASK-069 (evaluation acceptance criteria). Retrieval changes need `make eval` before and after.
 
-**Next:** Phase 3 (TASK-060 to 069: tracing and hybrid retrieval).
+**Next:** TASK-066 hybrid retrieval + reranker (with TASK-062's reranker span), then TASK-069; then Phase 4 dashboard (TASK-080 to 089).
 
 ## Known Issues and Blockers
 
@@ -108,8 +109,8 @@ Phase 2 code is COMPLETE and the full suite is green (`213 passed, 14 warnings i
 - Which free hosting option, if any, will be used for the public demo? Verify its current free-tier limits before choosing.
 ## Next Step
 
-1. Finish Phase 2: run the manual A-F verification against a real Redis (per-key limit, counter TTL, quota, Redis-down 503 + key management 200, revoke, upload).
-2. Phase 3: tracing (TASK-060 to 065, 067, 068) and hybrid retrieval with RRF + reranker (TASK-066, 069). Every retrieval change needs `make eval` before and after.
+1. ~~Phase 3a tracing (TASK-060 to 065, 067, 068)~~ COMPLETE.
+2. TASK-066 hybrid retrieval + reranker and TASK-062's reranker span, then TASK-069. Every retrieval change needs `make eval` before and after.
 3. Phase 4: the dashboard (TASK-080 to 089), including the signup/login endpoints and session cookies that moved here as TASK-020.
 ## Memory Update Rules
  
@@ -119,4 +120,4 @@ Phase 2 code is COMPLETE and the full suite is green (`213 passed, 14 warnings i
 - Check architecture-related statements against `ARCHITECTURE.md` and permanent decisions against `DECISIONS.md`.
 - Do not duplicate the full task list or permanent architecture decisions here.
 - Update the last-updated date whenever this file changes.
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-30

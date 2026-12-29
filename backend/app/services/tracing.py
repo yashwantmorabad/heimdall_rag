@@ -1,10 +1,12 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.db.models.feedback import Feedback
 from app.db.models.span import Span
 from app.db.models.trace import Trace
 
@@ -74,3 +76,76 @@ async def record_trace(
     finally:
         # Trace finalization: commit attempted above; session owned by caller
         pass
+
+
+TRACE_STATUSES = ("answered", "refused", "abstained", "error")
+
+
+async def list_traces(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[Trace], int]:
+    """Tenant-scoped trace list, newest first, with optional status filter."""
+    filters = [Trace.tenant_id == tenant_id]
+    if status is not None:
+        filters.append(Trace.status == status)
+
+    total = (
+        await session.execute(select(func.count()).select_from(Trace).where(*filters))
+    ).scalar_one()
+    traces = (
+        await session.execute(
+            select(Trace)
+            .where(*filters)
+            .order_by(Trace.created_at.desc(), Trace.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).scalars().all()
+    return list(traces), total
+
+
+async def get_trace_detail(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    trace_id: UUID,
+) -> tuple[Trace, list[Span], Feedback | None] | None:
+    """Trace with its spans and feedback, or None when absent/foreign."""
+    trace = (
+        await session.execute(
+            select(Trace).where(Trace.id == trace_id, Trace.tenant_id == tenant_id)
+        )
+    ).scalar_one_or_none()
+    if trace is None:
+        return None
+
+    spans = (
+        await session.execute(
+            select(Span).where(Span.trace_id == trace_id).order_by(Span.started_at, Span.id)
+        )
+    ).scalars().all()
+    feedback = (
+        await session.execute(select(Feedback).where(Feedback.trace_id == trace_id))
+    ).scalar_one_or_none()
+    return trace, list(spans), feedback
+
+
+async def purge_old_traces(
+    session: AsyncSession,
+    *,
+    now: datetime,
+    retention_days: int,
+) -> int:
+    """Delete traces created before now - retention_days (spans/feedback cascade).
+
+    `now` is injected so tests can pin the clock.
+    """
+    cutoff = now - timedelta(days=retention_days)
+    result = await session.execute(delete(Trace).where(Trace.created_at < cutoff))
+    await session.commit()
+    return result.rowcount

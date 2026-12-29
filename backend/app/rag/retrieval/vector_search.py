@@ -22,6 +22,8 @@ class RetrievedChunk:
     chunk_index: int
     context: str
     distance: float  # 0 = same direction, 1 = opposite direction
+    # Real DB chunk id; None only in tests that build mock chunks.
+    chunk_id: UUID | None = None
 
 
 async def vector_search(
@@ -50,6 +52,7 @@ async def vector_search(
     # JOIN documents to get filename; ORDER BY distance ASC (nearest first)
     stmt = (
         select(
+            ChunkModel.id,
             ChunkModel.document_id,
             Document.filename,
             ChunkModel.page,
@@ -67,6 +70,7 @@ async def vector_search(
 
     return [
         RetrievedChunk(
+            chunk_id=row.id,
             document_id=row.document_id,
             filename=row.filename,
             page=row.page,

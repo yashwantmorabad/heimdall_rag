@@ -150,7 +150,8 @@ class TestQueryQuota:
     async def test_under_quota_allows_query(self, client, key_and_headers, db_session):
         _, headers = key_and_headers
 
-        fake_settings = SimpleNamespace(monthly_query_quota=10)
+        # llm_model_name needed since the LLM span reads it on success
+        fake_settings = SimpleNamespace(monthly_query_quota=10, llm_model_name="fake-model")
         with patch("app.api.v1.query.get_settings", return_value=fake_settings):
             with patch("app.api.v1.query.answer_question", new_callable=AsyncMock) as mock_answer:
                 mock_answer.return_value = _pipeline_result(refused=False)

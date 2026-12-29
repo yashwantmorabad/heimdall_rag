@@ -1,5 +1,7 @@
 from app.workers.ingestion import ingest_document
+from app.workers.maintenance import purge_traces_cron
 from arq.connections import RedisSettings
+from arq.cron import cron
 from app.core.config import get_settings
 
 
@@ -16,3 +18,5 @@ class WorkerSettings:
     keep_result = 3600  # Keep results for 1 hour
     health_check_interval = 30
     health_check_key = "heimdall:health"
+    # Trace retention: daily purge at 03:00 UTC. Runs only while the worker runs.
+    cron_jobs = [cron(purge_traces_cron, hour=3, minute=0, unique=True)]

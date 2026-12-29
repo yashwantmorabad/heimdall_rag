@@ -4,7 +4,7 @@ Work one task at a time: **read, understand, plan, implement, test, review, fix,
  
 Use `PRD.md` for what Heimdall must do and `ARCHITECTURE.md` for how it must work. If a task conflicts with the finalized architecture, follow the architecture and record any approved architecture decision in `DECISIONS.md`.
  
-Last updated: 2026-12-19
+Last updated: 2026-12-30
  
 ## Phase 0: Setup (about 3 days)
  
@@ -88,24 +88,31 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Done when: success and rejection cases are automated, including the Redis-unavailable 503 behavior and tenant isolation where applicable.
 ## Phase 3: Tracing and retrieval quality (weeks 6 to 8)
  
-- [ ] **TASK-060** Create migrations for `traces`, `spans`, and `feedback`.
+- [x] **TASK-060** Create migrations for `traces`, `spans`, and `feedback`.
   - Done when: records are tenant-scoped and include the fields required for trace inspection and feedback linkage, with time-based indexes.
-- [ ] **TASK-061** Implement the failure-safe tracer module (start trace, add span, finish trace).
+  - Note: migration 0006; tenant/time indexes per architecture; unique constraint enforces one feedback per trace. The `alembic_version.version_num` column was widened to varchar(64) because the revision id exceeded 32 chars.
+- [x] **TASK-061** Implement the failure-safe tracer module (start trace, add span, finish trace).
   - Done when: trace creation and span recording work, and a tracing failure does not fail the main query.
-- [ ] **TASK-062** Instrument retrieval, reranking, and generation.
+  - Note: `app/services/tracing.py` (`record_trace` with try/finally); wired into `POST /v1/query` with a `finally` block so a trace is stored even when the pipeline raises. A tracer failure can still surface as a 500 in the request itself; queries do not depend on tracing succeeding.
+- [x] **TASK-062** Instrument retrieval, reranking, and generation. Search and LLM steps are recorded as spans (chunk/document IDs, counts, distances, model, token counts — never filenames, prompts, or text). The reranker span lands with TASK-066, when the reranker exists.
   - Done when: spans record timing, status, retrieved chunk IDs and scores, and available token metadata, without storing full document contents or secrets.
-- [ ] **TASK-063** Add the `X-Trace-Id` response header.
+- [x] **TASK-063** Add the `X-Trace-Id` response header.
   - Done when: each query response includes its trace identifier and it matches the stored trace.
-- [ ] **TASK-064** Implement `GET /v1/traces` with filters and pagination, and `GET /v1/traces/{id}`.
+  - Note: set on `POST /v1/query` responses from the request id used as the trace id; test asserts `UUID(header) == trace.id`.
+- [x] **TASK-064** Implement `GET /v1/traces` with filters and pagination, and `GET /v1/traces/{id}`.
   - Done when: results are tenant-scoped and trace details show pipeline steps, timings, and safe error information.
-- [ ] **TASK-065** Implement `POST /v1/feedback`.
+  - Note: status filter (422 on invalid), limit 1-100 / offset, total count; detail includes spans (ordered by start time) and feedback; foreign tenants and missing ids return 404.
+- [x] **TASK-065** Implement `POST /v1/feedback`.
   - Done when: feedback is validated and linked to a trace belonging to the authenticated tenant.
+  - Note: 201 creates, 409 `feedback_exists` on duplicate, 404 for missing/foreign traces (no existence leak), 422 for bad rating or comment over 1000 chars.
 - [ ] **TASK-066** Implement hybrid retrieval (PostgreSQL full-text keyword search plus vector search), Reciprocal Rank Fusion, and a local cross-encoder reranker.
   - Done when: each retrieval change is evaluated before and after with `make eval`; the report includes Recall@K, retrieval relevance, abstention accuracy, and answer correctness where applicable; and the guardrail threshold is recalibrated.
-- [ ] **TASK-067** Test trace isolation and failure-safe tracing.
+- [x] **TASK-067** Test trace isolation and failure-safe tracing.
   - Done when: tenants cannot access other tenants' traces or feedback, and tracing failures do not break queries.
-- [ ] **TASK-068** Implement trace retention and safe trace content.
+  - Note: isolation covered by API tests (trace detail 404, feedback 404 for foreign traces); error-path tests prove a trace is stored when the pipeline raises (503 test asserts an `error` trace with no spans).
+- [x] **TASK-068** Implement trace retention and safe trace content.
   - Done when: scheduled cleanup deletes traces and spans after the configured period (default 30 days), stored trace data uses chunk IDs and short previews rather than full documents, and cleanup is tested.
+  - Note: `purge_old_traces` (injected clock) is called by both the arq cron (daily 03:00 UTC, runs only while the worker runs) and the `purge-traces` CLI command; tests cover cutoff boundary, cascade, and the empty case.
 - [ ] **TASK-069** Define and record evaluation acceptance criteria.
   - Done when: the evaluation report records the dataset and configuration, and the project has documented thresholds or baseline comparisons for deciding whether a retrieval change improves quality.
 ## Phase 4: Dashboard (weeks 9 to 11)

@@ -10,8 +10,10 @@ from app.core.queue import redis_lifespan
 
 from app.core.queue import redis_lifespan
 from app.api.v1 import documents as documents_router
+from app.api.v1 import feedback as feedback_router
 from app.api.v1 import query as query_router
 from app.api.v1 import keys as keys_router
+from app.api.v1 import traces as traces_router
 from app.api.v1 import usage as usage_router
 from app.api.deps import (
     rate_limit_ip,
@@ -81,6 +83,8 @@ app.include_router(keys_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEP
 app.include_router(documents_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS)
 app.include_router(query_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS)
 app.include_router(usage_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS_BEST_EFFORT)
+app.include_router(traces_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS_BEST_EFFORT)
+app.include_router(feedback_router.router, prefix="/v1", dependencies=RATE_LIMIT_DEPS_BEST_EFFORT)
 
 # Add API Key security scheme to OpenAPI schema
 def custom_openapi():
