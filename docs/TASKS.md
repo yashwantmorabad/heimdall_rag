@@ -4,7 +4,7 @@ Work one task at a time: **read, understand, plan, implement, test, review, fix,
  
 Use `PRD.md` for what Heimdall must do and `ARCHITECTURE.md` for how it must work. If a task conflicts with the finalized architecture, follow the architecture and record any approved architecture decision in `DECISIONS.md`.
  
-Last updated: 2026-12-30
+Last updated: 2027-01-01
  
 ## Phase 0: Setup (about 3 days)
  
@@ -93,15 +93,15 @@ Recommended order: 021, 022, 023, 024, 025, 031, 026, 029, 030, 027, 028.
   - Note: migration 0006; tenant/time indexes per architecture; unique constraint enforces one feedback per trace. The `alembic_version.version_num` column was widened to varchar(64) because the revision id exceeded 32 chars.
 - [x] **TASK-061** Implement the failure-safe tracer module (start trace, add span, finish trace).
   - Done when: trace creation and span recording work, and a tracing failure does not fail the main query.
-  - Note: `app/services/tracing.py` (`record_trace` with try/finally); wired into `POST /v1/query` with a `finally` block so a trace is stored even when the pipeline raises. A tracer failure can still surface as a 500 in the request itself; queries do not depend on tracing succeeding.
-- [x] **TASK-062** Instrument retrieval, reranking, and generation. Search and LLM steps are recorded as spans (chunk/document IDs, counts, distances, model, token counts — never filenames, prompts, or text). The reranker span lands with TASK-066, when the reranker exists.
+  - Note: `app/services/tracing.py` - `record_trace` opens its **own session** (engine taken from the request session), rolls back and returns `None` on any failure, and guards even `close()`; it can never raise, so a tracing failure cannot change the response or the usage row. Wired into `POST /v1/query` in a `finally` block. Proven by tests: a failing trace write leaves a 200 response, an intact body, and one usage_events row.
+- [x] **TASK-062** Instrument retrieval and generation. Spans per query: `embed` (embedding model, question token count), `search` (chunk/document IDs, counts, distances), `guardrail` (top distance vs threshold, only when it refused), `llm` (model, token counts), `result` (precise `result_type`: answered / refused_guardrail / refused_no_documents / model_abstained / error). Attributes never contain filenames, prompts, or chunk text. The reranker span lands with TASK-066, when the reranker exists. "No chunks at all" now refuses with `refusal_reason="no_documents"` and never calls the LLM.
   - Done when: spans record timing, status, retrieved chunk IDs and scores, and available token metadata, without storing full document contents or secrets.
 - [x] **TASK-063** Add the `X-Trace-Id` response header.
   - Done when: each query response includes its trace identifier and it matches the stored trace.
   - Note: set on `POST /v1/query` responses from the request id used as the trace id; test asserts `UUID(header) == trace.id`.
 - [x] **TASK-064** Implement `GET /v1/traces` with filters and pagination, and `GET /v1/traces/{id}`.
   - Done when: results are tenant-scoped and trace details show pipeline steps, timings, and safe error information.
-  - Note: status filter (422 on invalid), limit 1-100 / offset, total count; detail includes spans (ordered by start time) and feedback; foreign tenants and missing ids return 404.
+  - Note: filters are `status`, `refused`, `from`/`to` (ISO datetimes, naive = UTC, inverted range -> 422), `min_latency_ms`, and `has-negative-feedback` (SQL EXISTS: "does a feedback row rated down exist for this trace?"). Page size cap comes from the `TRACE_MAX_PAGE_SIZE` setting (default 100). Detail includes spans (ordered by start time) and feedback. Foreign tenants and missing ids return 404. Requires the `admin` scope because traces hold question previews.
 - [x] **TASK-065** Implement `POST /v1/feedback`.
   - Done when: feedback is validated and linked to a trace belonging to the authenticated tenant.
   - Note: 201 creates, 409 `feedback_exists` on duplicate, 404 for missing/foreign traces (no existence leak), 422 for bad rating or comment over 1000 chars.

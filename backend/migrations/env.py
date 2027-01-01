@@ -5,7 +5,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -38,8 +38,18 @@ def run_migrations_offline() -> None:
 def do_run_migrations(connection: Connection) -> None:
     # Lets Alembic recognise the "vector" column type when it inspects the database.
     connection.dialect.ischema_names["vector"] = Vector
+    # Alembic creates alembic_version.version_num as varchar(32), but our
+    # revision ids are longer (e.g. "0006_create_traces_spans_feedback" is 33
+    # chars). Pre-create/widen the table inside the same transaction so a
+    # brand-new empty database can migrate cleanly to head.
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
+        connection.execute(
+            text("CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(64) NOT NULL)")
+        )
+        connection.execute(
+            text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(64)")
+        )
         context.run_migrations()
 
 

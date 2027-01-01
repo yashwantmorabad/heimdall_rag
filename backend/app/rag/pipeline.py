@@ -8,7 +8,10 @@ from uuid import UUID
 from dataclasses import dataclass
 from typing import Optional
 
+import asyncio
+
 from app.rag.retrieval.vector_search import search_chunks
+from app.rag.ingestion.embedder import embed_queries
 from app.rag.generation.prompt import generate_answer
 from app.rag.generation.llm import OllamaLLM, LLM
 from app.core.config import get_settings
@@ -48,19 +51,30 @@ async def answer_question(
     llm = llm or OllamaLLM()
     timings = {}
 
-    # Step 1: Embed + vector search (tenant-scoped inside SQL)
+    # Step 1a: Embed the question (timed separately for the embed span)
     t0 = time.perf_counter()
-    chunks = await search_chunks(tenant_id, question, top_k)
-    timings["search_ms"] = int((time.perf_counter() - t0) * 1000)
+    question_embedding = (await asyncio.to_thread(embed_queries, [question]))[0]
+    timings["embed_ms"] = int((time.perf_counter() - t0) * 1000)
+
+    # Step 1b: Vector search (tenant-scoped inside SQL; embedding precomputed)
+    t1 = time.perf_counter()
+    chunks = await search_chunks(tenant_id, question, top_k, question_embedding=question_embedding)
+    timings["search_ms"] = int((time.perf_counter() - t1) * 1000)
 
     if not chunks:
+        # Nothing indexed at all: refuse without calling the LLM.
         return PipelineResult(
             answer="No relevant chunks found for the question.",
             sources=[],
-            refused=False,
-            refusal_reason=None,
+            refused=True,
+            refusal_reason="no_documents",
             top_distance=None,
-            timings={"search_ms": timings["search_ms"], "llm_ms": 0, "total_ms": timings["search_ms"]},
+            timings={
+                "embed_ms": timings["embed_ms"],
+                "search_ms": timings["search_ms"],
+                "llm_ms": 0,
+                "total_ms": timings["embed_ms"] + timings["search_ms"],
+            },
         )
 
     # Step 1.5: Guardrail — check top-1 distance against threshold
@@ -73,7 +87,12 @@ async def answer_question(
             refused=True,
             refusal_reason="guardrail",
             top_distance=top1_distance,
-            timings={"search_ms": timings["search_ms"], "llm_ms": 0, "total_ms": timings["search_ms"]},
+            timings={
+                "embed_ms": timings["embed_ms"],
+                "search_ms": timings["search_ms"],
+                "llm_ms": 0,
+                "total_ms": timings["embed_ms"] + timings["search_ms"],
+            },
         )
 
     # Step 2: Build prompt + call LLM
@@ -88,8 +107,9 @@ async def answer_question(
         refusal_reason=None,
         top_distance=top1_distance,
         timings={
+            "embed_ms": timings["embed_ms"],
             "search_ms": timings["search_ms"],
             "llm_ms": timings["llm_ms"],
-            "total_ms": timings["search_ms"] + timings["llm_ms"],
+            "total_ms": timings["embed_ms"] + timings["search_ms"] + timings["llm_ms"],
         },
     )

@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     # Trace privacy controls
     trace_question_preview_length: int = 200
     trace_store_question_preview: bool = True
+    trace_max_page_size: int = 100
 
     # Test database (optional, for integration tests)
     test_database_url: str | None = None

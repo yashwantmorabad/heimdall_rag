@@ -7,6 +7,7 @@ class Source(BaseModel):
     distance: float
 
 class Timings(BaseModel):
+    embed_ms: int = 0
     search_ms: int
     llm_ms: int
     total_ms: int

@@ -66,6 +66,21 @@ class TestFeedbackEndpoint:
         )
         assert response.status_code == 401
 
+    async def test_403_without_query_scope(self, client, db_session, tenants):
+        from app.services.keys import create_api_key
+
+        trace_id = await _seed_trace(db_session, TENANT_A)
+        _, full_key = await create_api_key(db_session, TENANT_A, "Docs Key", ["documents"])
+
+        response = await client.post(
+            "/v1/feedback",
+            json={"trace_id": str(trace_id), "rating": "up"},
+            headers={"X-API-Key": full_key},
+        )
+
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "forbidden"
+
     async def test_201_creates_feedback(self, client, key_a, db_session, tenants):
         trace_id = await _seed_trace(db_session, TENANT_A)
 

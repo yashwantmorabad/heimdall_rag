@@ -37,11 +37,20 @@ async def tenants(db_session):
 async def key_a(db_session, tenants):
     from app.services.keys import create_api_key
 
-    _, full_key = await create_api_key(db_session, TENANT_A, "Traces Key", ["query"])
+    # traces hold question previews -> admin scope required (gap 4)
+    _, full_key = await create_api_key(db_session, TENANT_A, "Traces Admin Key", ["admin"])
     return {"X-API-Key": full_key}
 
 
-async def _seed_trace(db_session, tenant_id, *, status="answered", refused=False, with_spans=False):
+@pytest.fixture
+async def key_a_query_only(db_session, tenants):
+    from app.services.keys import create_api_key
+
+    _, full_key = await create_api_key(db_session, TENANT_A, "Traces Query Key", ["query"])
+    return {"X-API-Key": full_key}
+
+
+async def _seed_trace(db_session, tenant_id, *, status="answered", refused=False, with_spans=False, latency_ms=141):
     from datetime import datetime, timezone
 
     spans = []
@@ -74,7 +83,7 @@ async def _seed_trace(db_session, tenant_id, *, status="answered", refused=False
         api_key_id=None,
         status=status,
         refused=refused,
-        latency_ms=141,
+        latency_ms=latency_ms,
         question="What is the late fee?",
         spans=spans,
     )
@@ -139,9 +148,97 @@ class TestListTraces:
         body = response.json()
         assert body["items"][0]["id"] == str(first.id)
 
-    async def test_list_limit_cap_100(self, client, key_a, tenants):
+    async def test_list_limit_cap_from_settings(self, client, key_a, tenants):
         response = await client.get("/v1/traces", headers=key_a, params={"limit": 500})
-        assert response.status_code == 422  # FastAPI Query constraint
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "limit_too_large"
+
+    async def test_list_refused_filter(self, client, key_a, db_session, tenants):
+        await _seed_trace(db_session, TENANT_A)
+        await _seed_trace(db_session, TENANT_A, status="refused", refused=True)
+
+        response = await client.get("/v1/traces", headers=key_a, params={"refused": "true"})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 1
+        assert body["items"][0]["refused"] is True
+
+    async def test_list_date_range_filter(self, client, key_a, db_session, tenants):
+        from datetime import datetime, timedelta, timezone
+
+        await _seed_trace(db_session, TENANT_A)
+        now = datetime.now(timezone.utc)
+
+        r = await client.get(
+            "/v1/traces", headers=key_a, params={"from": (now - timedelta(days=1)).isoformat()}
+        )
+        assert r.status_code == 200
+        assert r.json()["total"] == 1  # the trace was created just now
+
+        r = await client.get(
+            "/v1/traces", headers=key_a, params={"to": (now - timedelta(days=1)).isoformat()}
+        )
+        assert r.status_code == 200
+        assert r.json()["total"] == 0  # nothing older than yesterday
+
+    async def test_list_invalid_date_range_422(self, client, key_a, tenants):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        response = await client.get(
+            "/v1/traces",
+            headers=key_a,
+            params={"from": now.isoformat(), "to": (now - timedelta(days=1)).isoformat()},
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "invalid_range"
+
+    async def test_list_min_latency_filter(self, client, key_a, db_session, tenants):
+        await _seed_trace(db_session, TENANT_A, latency_ms=10)
+        await _seed_trace(db_session, TENANT_A, latency_ms=500, status="refused", refused=True)
+
+        response = await client.get("/v1/traces", headers=key_a, params={"min_latency_ms": 100})
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 1
+        assert body["items"][0]["latency_ms"] == 500
+
+    async def test_list_has_negative_feedback_filter(self, client, key_a, db_session, tenants):
+        from app.services.feedback import create_feedback
+
+        liked = await _seed_trace(db_session, TENANT_A)
+        disliked = await _seed_trace(db_session, TENANT_A, status="refused", refused=True)
+        await create_feedback(db_session, tenant_id=TENANT_A, trace_id=disliked.id, rating="down")
+
+        response = await client.get(
+            "/v1/traces", headers=key_a, params={"has-negative-feedback": "true"}
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 1
+        assert body["items"][0]["id"] == str(disliked.id)
+        assert body["items"][0]["id"] != str(liked.id)
+
+    async def test_403_query_scope_on_list(self, client, key_a_query_only, db_session, tenants):
+        await _seed_trace(db_session, TENANT_A)
+
+        response = await client.get("/v1/traces", headers=key_a_query_only)
+
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "forbidden"
+
+    async def test_403_query_scope_on_detail(
+        self, client, key_a_query_only, db_session, tenants
+    ):
+        trace = await _seed_trace(db_session, TENANT_A)
+
+        response = await client.get(f"/v1/traces/{trace.id}", headers=key_a_query_only)
+
+        assert response.status_code == 403
+        assert response.json()["detail"]["code"] == "forbidden"
 
 
 class TestTraceDetail:

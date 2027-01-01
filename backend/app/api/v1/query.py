@@ -71,24 +71,43 @@ async def query_endpoint(
 
     trace_status = "answered"
     refused = False
+    refusal_reason = None
+    result_type = "answered"
     spans: list[SpanData] = []
     result = None
     wall_start = datetime.now(timezone.utc)
 
     try:
-        # Run pipeline
+        # Run pipeline (embeds inside; embed_ms reported separately)
         result = await answer_question(tenant_id, question, llm=OllamaLLM())
         refused = result.refused
-        if result.refused:
-            trace_status = "refused"
+        refusal_reason = result.refusal_reason
 
-        # Build spans; start times derived from pipeline timings.
-        # Search span: chunk/document IDs, count, distances (no filenames/prompts/text)
+        embed_ms = result.timings.get("embed_ms", 0)
         search_ms = result.timings.get("search_ms", 0)
+        llm_ms = result.timings.get("llm_ms", 0)
+        cursor = wall_start
+
+        # Embed span: model name + token count (never the question text)
+        spans.append(
+            SpanData(
+                name="embed",
+                started_at=cursor,
+                duration_ms=embed_ms,
+                status="ok",
+                attributes={
+                    "model": settings.embedding_model,
+                    "question_tokens": count_tokens(question),
+                },
+            )
+        )
+
+        # Search span: chunk/document IDs, count, distances (no filenames/prompts/text)
+        cursor = cursor + timedelta(milliseconds=embed_ms)
         spans.append(
             SpanData(
                 name="search",
-                started_at=wall_start,
+                started_at=cursor,
                 duration_ms=search_ms,
                 status="ok",
                 attributes={
@@ -100,13 +119,42 @@ async def query_endpoint(
             )
         )
 
+        # One precise result value per outcome (span attr + refusal_reason)
+        llm_ran = not result.refused
+        if result.refused:
+            trace_status = "refused"
+            result_type = f"refused_{result.refusal_reason}"
+        elif result.answer.strip().rstrip(".").lower() == "i couldn't find enough information":
+            # The model answered with the abstention phrase despite evidence.
+            # Trace-only marking: the API response body is unchanged.
+            result_type = "model_abstained"
+            trace_status = "abstained"
+            refused = True
+            refusal_reason = "model_abstained"
+
+        # Guardrail span: only when the guardrail actually refused
+        if result.refusal_reason == "guardrail":
+            spans.append(
+                SpanData(
+                    name="guardrail",
+                    started_at=cursor + timedelta(milliseconds=search_ms),
+                    duration_ms=0,
+                    status="ok",
+                    attributes={
+                        "top_distance": result.top_distance,
+                        "threshold": settings.max_distance_threshold,
+                        "outcome": "refused",
+                    },
+                )
+            )
+
         # LLM span: model name, token counts (no prompts/text)
-        if not result.refused:
+        if llm_ran:
             spans.append(
                 SpanData(
                     name="llm",
-                    started_at=wall_start + timedelta(milliseconds=search_ms),
-                    duration_ms=result.timings.get("llm_ms", 0),
+                    started_at=cursor + timedelta(milliseconds=search_ms),
+                    duration_ms=llm_ms,
                     status="ok",
                     attributes={
                         "model": settings.llm_model_name,
@@ -118,8 +166,20 @@ async def query_endpoint(
                 )
             )
 
+        # Result span: the precise outcome for the dashboard
+        spans.append(
+            SpanData(
+                name="result",
+                started_at=cursor + timedelta(milliseconds=search_ms + llm_ms),
+                duration_ms=0,
+                status="ok",
+                attributes={"result_type": result_type},
+            )
+        )
+
     except RuntimeError as e:
         trace_status = "error"
+        result_type = "error"
         if "Cannot reach Ollama" in str(e) or "timed out" in str(e):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -128,9 +188,11 @@ async def query_endpoint(
         raise
     except Exception:
         trace_status = "error"
+        result_type = "error"
         raise
     finally:
-        # Trace finalization: always record the trace, even on error
+        # Trace finalization: record_trace owns its session and never raises,
+        # so a tracing failure cannot change this response (ARCHITECTURE §11)
         latency_ms = int((time.perf_counter() - started_at) * 1000)
         await record_trace(
             session,
@@ -141,11 +203,12 @@ async def query_endpoint(
             refused=refused,
             latency_ms=latency_ms,
             question=question,
+            refusal_reason=refusal_reason,
             spans=spans,
         )
 
-    # Record usage (only for successful answers/refusals, not errors)
-    if trace_status in ("answered", "refused"):
+    # Record usage (the LLM only runs for these; errors record nothing)
+    if trace_status in ("answered", "refused", "abstained"):
         await record_usage(session, tenant_id, api_key.id, kind="query")
 
     # Map PipelineResult -> QueryResponse

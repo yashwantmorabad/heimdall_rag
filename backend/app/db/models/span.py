@@ -41,7 +41,7 @@ class Span(Base):
     )
     name: Mapped[str] = mapped_column(Text,nullable=False)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),nullable=False)
-    duration_ms: Mapped[int] = mapped_column(Integer, nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     attributes: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     

@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_tenant_id, get_session
+from app.api.deps import get_tenant_id, get_session, require_scope
 from app.schemas.trace import FeedbackCreate, FeedbackOut
 from app.services.feedback import (
     FeedbackAlreadyExistsError,
@@ -13,7 +13,7 @@ from app.services.feedback import (
     create_feedback,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_scope("query"))])
 
 
 @router.post("/feedback", status_code=201, response_model=FeedbackOut)

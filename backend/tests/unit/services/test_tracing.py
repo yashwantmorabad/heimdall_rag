@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.db.models.span import Span
@@ -182,3 +183,61 @@ class TestRecordTrace:
             await db_session.execute(select(Span).where(Span.trace_id == trace_id))
         ).scalars().all()
         assert remaining == []
+
+class TestRecordTraceFailureSafety:
+    """Gap 1: record_trace never raises and never touches the caller's session."""
+
+    async def test_returns_none_when_session_setup_raises(self, db_session, tenants):
+        tenant_id, _ = tenants
+
+        with patch(
+            "app.services.tracing.async_sessionmaker", side_effect=RuntimeError("no engine")
+        ):
+            result = await record_trace(
+                db_session,
+                trace_id=uuid4(),
+                tenant_id=tenant_id,
+                api_key_id=None,
+                status="answered",
+                refused=False,
+                latency_ms=1,
+                question=None,
+            )
+
+        assert result is None
+        stored = (await db_session.execute(select(Trace))).scalars().all()
+        assert stored == []
+
+    async def test_returns_none_when_commit_fails(self, db_session, tenants):
+        tenant_id, _ = tenants
+
+        fake_session = MagicMock()
+        fake_session.add = MagicMock()
+        fake_session.flush = AsyncMock()
+        fake_session.commit = AsyncMock(
+            side_effect=IntegrityError("insert failed", None, Exception("db"))
+        )
+        fake_session.rollback = AsyncMock()
+        fake_session.close = AsyncMock()
+        # the real code calls async_sessionmaker(...)() - TWO calls:
+        # first it builds a factory, then it calls the factory to get a session
+        fake_maker = MagicMock(return_value=fake_session)
+        fake_factory = MagicMock(return_value=fake_maker)
+
+        with patch("app.services.tracing.async_sessionmaker", fake_factory):
+            result = await record_trace(
+                db_session,
+                trace_id=uuid4(),
+                tenant_id=tenant_id,
+                api_key_id=None,
+                status="answered",
+                refused=False,
+                latency_ms=1,
+                question=None,
+            )
+
+        assert result is None
+        fake_session.rollback.assert_awaited_once()
+        fake_session.close.assert_awaited_once()
+        stored = (await db_session.execute(select(Trace))).scalars().all()
+        assert stored == []

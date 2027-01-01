@@ -31,6 +31,7 @@ async def vector_search(
     tenant_id: UUID,
     question: str,
     top_k: int = 20,
+    question_embedding: list[float] | None = None,
 ) -> List[RetrievedChunk]:
     """
     Embed the question and run cosine similarity search scoped to tenant.
@@ -44,9 +45,11 @@ async def vector_search(
     Returns:
         List[RetrievedChunk]: list of retrieved chunks
     """
-    # 1. Embed the question with 'search_query: ' prefix (non-blocking)
-    question_embeddings = await asyncio.to_thread(embed_queries, [question])
-    question_embedding = question_embeddings[0]
+    # 1. Embed the question with 'search_query: ' prefix (non-blocking),
+    #    unless the caller already embedded it (pipeline reports embed_ms)
+    if question_embedding is None:
+        question_embeddings = await asyncio.to_thread(embed_queries, [question])
+        question_embedding = question_embeddings[0]
 
     # 2. Cosine search with tenant filter inside the SQL
     # JOIN documents to get filename; ORDER BY distance ASC (nearest first)
@@ -91,10 +94,13 @@ async def search_chunks(
     question: str,
     top_k: int = 20,
     session_factory=AsyncSessionLocal,
+    question_embedding: list[float] | None = None,
 ) -> List[RetrievedChunk]:
     """
     Convenience: open session, run vector_search, close session.
     Used by CLI and tests. Accepts optional session_factory for test injection.
     """
     async with session_factory() as session:
-        return await vector_search(session, tenant_id, question, top_k)
+        return await vector_search(
+            session, tenant_id, question, top_k, question_embedding=question_embedding
+        )

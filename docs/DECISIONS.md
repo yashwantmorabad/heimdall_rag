@@ -188,6 +188,24 @@ This document records permanent architecture and technology decisions for Heimda
 - `GET /v1/documents` and `DELETE /v1/documents/{id}` are strict only because the policy is set per router. If a document read must survive a Redis outage, the policy needs per-route dependencies instead.
 - Both modes are covered by tests in `backend/tests/unit/api/test_rate_limit.py`.
 
+## ADR-014: Traces and Feedback Stay Reachable During a Redis Outage
+
+**Status:** Accepted
+
+**Decision:** The Redis failure policy of ADR-013 extends to the observability endpoints. `GET /v1/traces`, `GET /v1/traces/{id}` and `POST /v1/feedback` are registered with the **best-effort** rate-limit dependencies, like keys and usage. Only `POST /v1/query` and the `/v1/documents` routes fail closed (503).
+
+| Policy | Endpoints | When Redis is down |
+|---|---|---|
+| Fail closed | `POST /v1/query`, all `/v1/documents` routes | 503 `service_unavailable` |
+| Best effort | all `/v1/keys` routes, `GET /v1/usage`, `GET /v1/traces`, `GET /v1/traces/{id}`, `POST /v1/feedback` | request proceeds |
+
+**Reason:** Traces and feedback are how a tenant investigates an incident and how a customer reports a bad answer - exactly the things people want to do *during* an outage ("why did my query fail at 14:02?"). Neither endpoint consumes LLM or worker capacity, and feedback is bounded to one row per trace by a unique constraint, so the spam risk while Redis is down is negligible.
+
+**Consequences:**
+- `app/main.py` registers the traces and feedback routers with `RATE_LIMIT_DEPS_BEST_EFFORT`; the policy is set per router, exactly as in ADR-013.
+- Traces and feedback can exceed their rate limit while Redis is down; the overrun is bounded by the outage length.
+- Covered by tests in `backend/tests/unit/api/test_redis_outage.py`.
+
 ## Changing an Accepted Decision
 
 When a significant architecture decision needs to change:
